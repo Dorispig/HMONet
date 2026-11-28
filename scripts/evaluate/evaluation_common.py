@@ -36,6 +36,7 @@ from src.evaluation.analysis import (
     save_point_errors,
 )
 from src.evaluation.local_views import run_local_views
+from src.evaluation.resmetamesh import ResMetaMeshAdaptationError
 from src.evaluation.retention import compact_evaluation_directory
 from src.models.mapping_modes import mapping_mode_path_name
 from src.utils.quality_selection import quality_settings
@@ -591,6 +592,8 @@ def evaluate_object(
                 else None
             ),
         )
+        if dimension == 3 and method == "ResMetaMesh" and not options["analysis_only"]:
+            (published / "adaptation_failure.json").unlink(missing_ok=True)
         if keep_generation_with_mesh or method == "ResMetaMesh":
             generation_sources[published] = (cache, source_signature)
         if network:
@@ -994,12 +997,25 @@ def evaluate_object(
     return record
 
 
-def run_evaluation(dimension, args, config):
+class EvaluationTasksFailed(RuntimeError):
+    """Report failed work after the evaluation loop has completed."""
+
+    def __init__(self, failures, records):
+        self.failures = failures
+        self.records = records
+        super().__init__(f"{len(failures)} evaluation task(s) failed: {failures}")
+
+
+def run_evaluation(dimension, args, config, *, excluded_jobs=()):
     version = implementation_version()
     models = {}
     records = []
     failures = []
-    pending_jobs = list(jobs(dimension, args, config))
+    excluded = set(excluded_jobs)
+    pending_jobs = [
+        job for job in jobs(dimension, args, config)
+        if (job[0], job[2], job[3]) not in excluded
+    ]
     requests = []
     for name, case, tag, shape, geometry, parameters in pending_jobs:
         options = evaluation_options(config, case, args)
@@ -1135,22 +1151,37 @@ def run_evaluation(dimension, args, config):
                         options.get("output_layout", "standard"),
                     ) / ".cache"
             except Exception as error:
-                failures.append(
-                    {
-                        "case": name,
-                        "parameter": tag,
-                        "shape": shape,
-                        "mapping": mapping,
-                        "error": str(error),
-                    }
-                )
-                print(f"ERROR: {type(error).__name__}: {error}", flush=True)
-                if config.get("stop_on_error", True):
+                failure = {
+                    "case": name,
+                    "parameter": tag,
+                    "shape": shape,
+                    "mapping": mapping,
+                    "error_type": type(error).__name__,
+                    "error": str(error),
+                }
+                adaptation_failed = dimension == 3 and isinstance(error, ResMetaMeshAdaptationError)
+                if adaptation_failed:
+                    failure.update(method="ResMetaMesh", stage="adaptation", checkpoint=error.checkpoint)
+                    root = _evaluation_root(
+                        options["output_root"], dimension, name, shape, tag,
+                        options.get("output_layout", "standard"),
+                    )
+                    report = method_directory(root, "ResMetaMesh", mapping, "raw") / "adaptation_failure.json"
+                    try:
+                        write_json(report, failure)
+                    except (OSError, ValueError) as report_error:
+                        failure["report_error"] = str(report_error)
+                failures.append(failure)
+                if adaptation_failed:
+                    print(f"  recorded adaptation failure; continuing: {error}", flush=True)
+                else:
+                    print(f"ERROR: {type(error).__name__}: {error}", flush=True)
+                if not adaptation_failed and config.get("stop_on_error", True):
                     raise
         if cache_to_clean is not None and cache_to_clean.is_dir():
             shutil.rmtree(cache_to_clean)
     if failures:
-        raise RuntimeError(f"{len(failures)} evaluation task(s) failed: {failures}")
+        raise EvaluationTasksFailed(failures, records)
     if not records:
         raise RuntimeError("No enabled evaluation tasks were selected")
     return records

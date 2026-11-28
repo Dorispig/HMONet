@@ -23,17 +23,31 @@ def run_resmetamesh_case(dimension, dataset, seed, run_tag, device, config_path,
         main as train_evaluate,
     )
     from importlib import import_module
+    from scripts.evaluate.evaluation_common import EvaluationTasksFailed
 
     device_args = ["--device", device] if device else []
     print(f"[{dataset}] ResMetaMesh training and evaluation", flush=True)
-    summaries = train_evaluate([
-        "--dimension", str(dimension), "--dataset", dataset,
-        "--models", "resmetamesh", "--evaluate-methods", "resmetamesh",
-        "--checkpoint", "final", "--seed", str(seed), "--run-tag", run_tag,
-        *device_args,
-    ])
-    [summary] = summaries
-    checkpoint = Path(summary["final_checkpoint"]).resolve()
+    adaptation_error = None
+    excluded_jobs = set()
+    try:
+        [summary] = train_evaluate([
+            "--dimension", str(dimension), "--dataset", dataset,
+            "--models", "resmetamesh", "--evaluate-methods", "resmetamesh",
+            "--checkpoint", "final", "--seed", str(seed), "--run-tag", run_tag,
+            *device_args,
+        ])
+        checkpoint = Path(summary["final_checkpoint"]).resolve()
+    except EvaluationTasksFailed as error:
+        if dimension != 3 or not error.records or any(
+            failure.get("stage") != "adaptation" for failure in error.failures
+        ):
+            raise
+        adaptation_error = error
+        checkpoint = Path(error.failures[0]["checkpoint"]).resolve()
+        excluded_jobs = {
+            (failure["case"], failure["parameter"], tuple(failure["shape"]))
+            for failure in error.failures
+        }
     if not checkpoint.is_file():
         raise FileNotFoundError(checkpoint)
 
@@ -44,10 +58,23 @@ def run_resmetamesh_case(dimension, dataset, seed, run_tag, device, config_path,
     command[command.index("--methods") + 1] = METHODS
     print(f"[{dataset}] Six-method comparison from saved meshes", flush=True)
     evaluate = import_module(f"scripts.evaluate.evaluate_{dimension}d")
-    evaluate.main([
+    comparison_args = [
         *command, "--resmetamesh-checkpoint", str(checkpoint),
         "--analysis-only", "--no-skip-missing-checkpoints", *device_args,
-    ])
+    ]
+    if adaptation_error is None:
+        evaluate.main(comparison_args)
+    else:
+        try:
+            comparisons = evaluate.main(comparison_args, excluded_jobs=excluded_jobs)
+        except EvaluationTasksFailed as error:
+            raise EvaluationTasksFailed(
+                adaptation_error.failures + error.failures,
+                adaptation_error.records + error.records,
+            ) from error
+        raise EvaluationTasksFailed(
+            adaptation_error.failures, adaptation_error.records + comparisons
+        ) from adaptation_error
     return 0
 
 

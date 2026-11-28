@@ -10,9 +10,9 @@ from src.evaluation.configuration import load_configuration
 from scripts.evaluate.evaluation_common import run_evaluation
 
 
-def main(argv=None):
+def main(argv=None, *, excluded_jobs=()):
     args, config = load_configuration(3, argv)
-    return run_evaluation(3, args, config)
+    return run_evaluation(3, args, config, excluded_jobs=excluded_jobs)
 
 
 if __name__ == "__main__":

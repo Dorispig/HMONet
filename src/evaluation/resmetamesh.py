@@ -10,6 +10,14 @@ from src.models.resmetamesh import (
 from .artifacts import digest, read_json
 
 
+class ResMetaMeshAdaptationError(RuntimeError):
+    """Evaluation failed while fitting the per-geometry latent and LoRA."""
+
+    def __init__(self, checkpoint, reason):
+        self.checkpoint = str(checkpoint)
+        super().__init__(f"ResMetaMesh adaptation failed: {reason}")
+
+
 def generate_resmetamesh(geometry, shape, checkpoint, checkpoint_digest, device, options, runtime):
     model_key = ("resmetamesh-model", str(checkpoint), checkpoint_digest, str(device))
     if model_key not in runtime:
@@ -40,8 +48,19 @@ def generate_resmetamesh(geometry, shape, checkpoint, checkpoint_digest, device,
     model, training, seed, details = runtime[model_key]
     geometry_key = (model_key, digest(geometry.to_dict()))
     if geometry_key not in runtime:
-        runtime[geometry_key] = adapt_shape(model, geometry, training, seed, device)
-    (latent, left, right), adaptation = runtime[geometry_key]
+        try:
+            runtime[geometry_key] = adapt_shape(model, geometry, training, seed, device)
+        except Exception as error:
+            if len(shape) != 3:
+                raise
+            # All output resolutions on this geometry use the same adaptation.
+            reason = f"{type(error).__name__}: {error}"
+            runtime[geometry_key] = reason
+            raise ResMetaMeshAdaptationError(checkpoint, reason) from error
+    adapted = runtime[geometry_key]
+    if isinstance(adapted, str):
+        raise ResMetaMeshAdaptationError(checkpoint, adapted)
+    (latent, left, right), adaptation = adapted
     _synchronize(device)
     start = perf_counter()
     points = decode_mesh(model, geometry, shape, latent, (left, right), options["query_batch_size"])
