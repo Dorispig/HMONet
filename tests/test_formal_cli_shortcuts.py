@@ -1,13 +1,13 @@
-"""Regression tests for the compact formal training/evaluation CLI."""
+"""Regression tests for formal cli shortcuts."""
 
 from pathlib import Path
-
 import pytest
 import yaml
-
 from src.engine.training import resolve_explicit_dataset_path
 from src.evaluation.configuration import DEFAULTS, build_parser, compact_grid_shapes, csv_values
 from src.utils.config_validation import validate_evaluate_config
+from scripts.train.model_selection import parse_model_selection
+from scripts.train.train_evaluate import extract_evaluation_model
 
 
 def test_explicit_dataset_name_resolves_under_the_dimension_data_root(tmp_path):
@@ -96,3 +96,26 @@ def test_formal_preflight_validates_explicit_3d_shapes_and_values():
         validate_formal_evaluation_request(
             3, ["--grids", "not-a-grid"], config["cases"], [name]
         )
+
+
+class TestModelSelection:
+    def test_arbitrary_order_is_preserved(self):
+        assert (parse_model_selection("pimeshonet,meshonet,hmonet")) == (
+            ["pimeshonet", "meshonet", "hmonet"]
+        )
+
+    def test_aliases_expand_and_duplicates_are_removed(self):
+        assert (parse_model_selection("both,pimeshonet,hmonet")) == (
+            ["hmonet", "meshonet", "pimeshonet"]
+        )
+
+    def test_unknown_model_is_rejected(self):
+        with pytest.raises(ValueError, match="Unknown model"):
+            parse_model_selection("hmonet,unknown")
+
+    def test_evaluation_model_list_adds_traditional_methods(self):
+        methods, remaining = extract_evaluation_model(
+            ["--model", "meshonet,pimeshonet", "--grid-shapes", "51x51"]
+        )
+        assert (methods) == (["tfi", "pde", "meshonet", "pimeshonet"])
+        assert (remaining) == (["--grid-shapes", "51x51"])

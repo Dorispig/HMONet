@@ -60,7 +60,7 @@ class TestComparisonDirectory:
     (3, "box", {}),
 ])
 def test_resmetamesh_single_evaluation_publishes_reusable_raw_only(
-    tmp_path, monkeypatch, dimension, boundary_type, fixed
+    tmp_path_factory, monkeypatch, dimension, boundary_type, fixed
 ):
     import json
     from scripts.evaluate import evaluation_common
@@ -68,6 +68,7 @@ def test_resmetamesh_single_evaluation_publishes_reusable_raw_only(
     from src.evaluation import resmetamesh
     from src.evaluation.configuration import load_configuration
 
+    tmp_path = tmp_path_factory.mktemp("rm")
     checkpoint = tmp_path / "final.pt"
     checkpoint.write_bytes(b"test-checkpoint")
     config_file = tmp_path / "evaluate.yaml"

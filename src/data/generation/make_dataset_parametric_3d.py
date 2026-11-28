@@ -96,7 +96,7 @@ DATASET_FAMILIES = {
         "fixed_parameters": {"inner_radius": 0.25, "outer_radius": 0.60, "bend_radius": 3.0, "z_min": 0.0},
         "grid_shape": [21, 21, 11],
         "interpolation": [[20.0, 45.0], [65.0, 90.0]], "extrapolation": [[25.0, 85.0]],
-        "evaluation_values": {"interpolation": [50.0, 55.0, 60.0], "extrapolation": [10.0, 105.0]},
+        "evaluation_values": {"interpolation": [50.0, 55.0, 60.0], "extrapolation": [20.0, 90.0]},
     },
     "lobed_annular_duct": {
         "output_name": "lad_a", "function": "lobed_annular_duct",

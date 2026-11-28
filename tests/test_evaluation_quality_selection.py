@@ -1,11 +1,17 @@
-"""Verify metric gates skip work, preserve values, and invalidate only analysis."""
+"""Regression tests for evaluation quality selection."""
 
+import pytest
 import json
+import numpy as np
+from src.utils.quality_selection import (
+    HEX_METRICS,
+    QUAD_METRICS,
+    quality_settings,
+    selected_quality_plot_metrics,
+    selected_quality_metrics,
+)
 from pathlib import Path
 from unittest.mock import patch
-
-import numpy as np
-
 from tests import test_evaluation_pipeline as pipeline
 from src.data.mesh.sampling import logical_grid
 from src.evaluation.configuration import build_parser, evaluation_options, DEFAULTS
@@ -14,13 +20,72 @@ from src.evaluation.quality_output import quad_quality_fields
 from src.evaluation.quality_3d import surface_quad_quality_fields
 from src.evaluation.zoom_3d import generate_zoom
 from src.utils.metrics import evaluate_hexahedral_grid_quality, QuadMeshQualityEvaluator
-from src.utils.quality_selection import (
-    QUAD_METRICS,
-    HEX_METRICS,
-    selected_quality_metrics,
-    selected_quality_plot_metrics,
-)
-import pytest
+from tests.test_evaluation_pipeline import TestEvaluationPipeline as Pipeline
+
+
+def _options(**overrides):
+    return {
+        "compute_grid_quality": True,
+        "quality_metrics": "both",
+        "quality_switches": {},
+        "quality_plot_metrics": [],
+        **overrides,
+    }
+
+
+def test_quality_plots_are_disabled_by_default_without_disabling_summaries():
+    settings = quality_settings(_options(), 2)
+    assert settings["metrics"]
+    assert settings["plot_metrics"] == []
+
+
+def test_quality_plot_selection_is_limited_to_explicit_metrics():
+    options = _options(quality_plot_metrics=["scaled_jacobian", "max_angle"])
+    assert selected_quality_plot_metrics(options, 2) == (
+        "max_angle",
+        "scaled_jacobian",
+    )
+
+
+def test_quality_plot_all_expands_to_current_numeric_selection():
+    options = _options(quality_plot_metrics=["all"])
+    assert selected_quality_plot_metrics(options, 2) == tuple(
+        metric for metric in QUAD_METRICS if metric != "cell_area"
+    )
+
+
+def test_quality_plot_metric_must_be_known():
+    with pytest.raises(ValueError, match="Unknown quality plot metrics"):
+        selected_quality_plot_metrics(_options(quality_plot_metrics=["wrong"]), 2)
+
+
+def test_3d_quality_plots_route_shared_and_dimension_specific_metrics():
+    """A 3-D request may target volumes, slices, or both without an error."""
+    options = _options(
+        quality_plot_metrics=[
+            "minimum_scaled_jacobian",  # volume only
+            "scaled_jacobian",  # section only
+            "max_angle",  # both
+        ]
+    )
+    assert selected_quality_plot_metrics(options, 3) == (
+        "minimum_scaled_jacobian",
+        "max_angle",
+    )
+    assert selected_quality_plot_metrics(options, 3, surface=True) == (
+        "max_angle",
+        "scaled_jacobian",
+    )
+
+
+def test_3d_quality_plot_all_expands_independently_for_volume_and_slices():
+    options = _options(quality_plot_metrics=["all"])
+    assert selected_quality_plot_metrics(options, 3) == tuple(
+        metric for metric in HEX_METRICS if metric != "cell_area"
+    )
+    assert selected_quality_plot_metrics(options, 3, surface=True) == tuple(
+        metric for metric in QUAD_METRICS if metric != "cell_area"
+    )
 
 
 class TestQualitySelection:
@@ -344,3 +409,39 @@ class TestQualitySelection:
                 assert (folder / "mesh.npy").is_file()
                 assert (folder / "boundary_error_summary.json").is_file()
                 assert not (folder / "grid_quality/quality_data.npz").exists()
+
+
+def test_default_scope_and_cli():
+    parser = build_parser(3)
+    options = evaluation_options({}, {}, parser.parse_args([]))
+    assert options["middle_sections"] == ["z_mid"]
+    assert quality_settings(options, 3)["volume_evaluation"] is True
+    args = parser.parse_args(["--no-volume-evaluation", "--middle-sections", "x_mid", "z_mid"])
+    settings = quality_settings(evaluation_options({}, {}, args), 3)
+    assert settings["metrics"] == []
+    assert settings["surface_metrics"]
+    assert settings["middle_sections"] == ["x_mid", "z_mid"]
+
+
+def test_formal_preflight_rejects_volume_flag_in_2d():
+    from scripts.train.train_evaluate import validate_formal_evaluation_request
+    with pytest.raises(ValueError, match="only available for 3-D"):
+        validate_formal_evaluation_request(2, ["--no-volume-evaluation"], {}, [])
+
+
+class TestVolumeScope:
+    setup_method = Pipeline.setup_method
+    teardown_method = Pipeline.teardown_method
+    configuration = Pipeline.configuration
+    run_evaluation = Pipeline.run_evaluation
+
+    @pytest.mark.parametrize("sections", [("z_mid",), ("x_mid", "y_mid"), ("none",)])
+    def test_no_volume_skips_expensive_evaluator_and_volume_figures(self, sections):
+        config = self.configuration(3, ["tfi"], save_plots=True)
+        with patch("src.evaluation.analysis.evaluate_hexahedral_grid_quality", side_effect=AssertionError("volume must not run")), patch("src.evaluation.analysis.plot_volumes", side_effect=AssertionError("volume must not plot")):
+            result = self.run_evaluation(3, config, "--no-volume-evaluation", "--middle-sections", *sections)[0]
+        group = Path(result["comparison_directory"])
+        assert not (group / "volume_mesh_comparison.png").exists()
+        assert result["metrics"] == {"TFI": {}}
+        for section in ("x_mid", "y_mid", "z_mid"):
+            assert (group / "boundary_faces" / section / "comparison_quality_data.npz").exists() == (section in sections)

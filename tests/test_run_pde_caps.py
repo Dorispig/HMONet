@@ -1,24 +1,25 @@
-"""run_e dense PDE caps: serialization, exact edges, derivatives and CCAP."""
-import json
-from unittest.mock import patch
+"""Regression tests for run pde caps."""
 
+import json
 import numpy as np
 import pytest
 import torch
-
+from unittest.mock import patch
 from src.data.geometry.boundary_generator_3d import rounded_u_notch_extrusion_boundary
 from src.data.geometry.parametric_geometry_3d import BoundarySurfaceSet3D
 from src.data.geometry.boundary_generator_2d import rounded_u_notch_boundary
 from src.data.backend.parametric_torch import evaluate_boundary_surfaces_torch
 from src.data.mesh.sampling import sample_faces, boundary_indices
 from src.data.generation.make_dataset_parametric_3d import (
-    _validated_boundary_samples, generate_family_dataset,
+    _validated_boundary_samples,
+    generate_family_dataset,
 )
 from src.data.dataset import ParametricDataset3D
 from src.evaluation.configuration import create_geometry
 from src.models.model import HMONet3D, MeshONet3D
 from src.models.pi_meshonet import PIMeshONet3D
 from tests.test_convex_projection_weights import SMALL
+from src.data.geometry.pde_cap_3d import RunPdeCapMap, _batch_spline_residual, _cubic_basis
 
 
 @pytest.fixture(scope="module")
@@ -127,3 +128,71 @@ def test_generated_dataset_restores_cap_and_matches_evaluation(tmp_path):
         _, grid = sample_faces(geometry, tuple(metadata["grid_shape"]))
         expected = grid.reshape(-1, 3)[boundary_indices(metadata["grid_shape"])]
         np.testing.assert_allclose(dataset.boundary_points[index], expected, atol=2e-7, rtol=0)
+
+
+def loop_residual(caps, u, v):
+    """Frozen pre-optimization formula, retained only as a test reference."""
+    result = []
+    for index, cap in enumerate(caps):
+        tu, tv, coefficients = cap.tensors(u)
+        iu, bu = _cubic_basis(u[index], tu)
+        iv, bv = _cubic_basis(v[index], tv)
+        local = coefficients[iu[..., :, None], iv[..., None, :], :]
+        result.append((local * bu[..., :, None, None] * bv[..., None, :, None]).sum((-3, -2)))
+    return torch.stack(result)
+
+
+def synthetic_caps(heterogeneous):
+    rng = np.random.default_rng(19)
+    caps = []
+    for index in range(4):
+        n = 13 if heterogeneous and index % 2 else 11
+        # Include equal-size, unequal-knot cases as well as unequal resolutions.
+        exponent = 1.2 if heterogeneous and index == 2 else 1.
+        tu = np.r_[np.zeros(4), np.linspace(0, 1, n-2)[1:-1] ** exponent, np.ones(4)]
+        tv = np.r_[np.zeros(4), np.linspace(0, 1, 10)[1:-1], np.ones(4)]
+        coefficients = rng.normal(size=(len(tu)-4, len(tv)-4, 2)) * .01
+        coefficients[[0, -1]] = 0
+        coefficients[:, [0, -1]] = 0
+        caps.append(RunPdeCapMap(
+            dict(width=3., height=2., notch_width=.9, depth=1., radius=.25),
+            tu, tv, coefficients, {},
+        ))
+    return caps
+
+
+@pytest.mark.parametrize("heterogeneous", [False, True])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_values_and_two_query_derivatives_match_loop(heterogeneous, dtype, device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA not available")
+    caps = synthetic_caps(heterogeneous)
+    rng = np.random.default_rng(23)
+    query = torch.tensor(rng.uniform(.01, .99, (4, 79, 2)), device=device, dtype=dtype)
+    query[:, :4] = query.new_tensor([[0, 0], [1, 0], [0, 1], [1, 1]])
+    collected = []
+    for implementation in (loop_residual, _batch_spline_residual):
+        q = query.detach().clone().requires_grad_()
+        value = implementation(caps, *q.unbind(-1))
+        first = torch.autograd.grad(value.square().sum(), q, create_graph=True)[0]
+        second = torch.autograd.grad(first.sum(), q)[0]
+        collected.append((value, first, second))
+    tolerance = 2e-5 if dtype == torch.float32 else 2e-12
+    for expected, actual in zip(*collected):
+        assert torch.isfinite(actual).all()
+        torch.testing.assert_close(actual, expected, atol=tolerance, rtol=tolerance)
+    # The four exact edges of the residual remain zero.
+    assert torch.count_nonzero(collected[1][0][:, :4]) == 0
+
+
+def test_batch64_distinct_coefficients_and_order():
+    source = synthetic_caps(False)
+    caps = []
+    for index in range(64):
+        base = source[(index * 7) % 4]
+        caps.append(RunPdeCapMap(base.parameters, base.knots_u, base.knots_v,
+                                base.coefficients * (1 + .01*index), {}))
+    q = torch.rand(64, 37, 2, dtype=torch.float64)
+    torch.testing.assert_close(_batch_spline_residual(caps, *q.unbind(-1)),
+                               loop_residual(caps, *q.unbind(-1)), atol=2e-14, rtol=2e-14)

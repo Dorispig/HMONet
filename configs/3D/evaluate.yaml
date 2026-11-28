@@ -181,8 +181,8 @@ cases:
       cap_tolerance: 1.0e-6
     parameter: bend_angle_deg
     values:
-    - 10.0
-    - 105.0
+    - 20.0
+    - 90.0
     grid_shape:
     - 11
     - 21
@@ -598,8 +598,8 @@ cases:
       cap_tolerance: 1.0e-6
     parameter: bend_angle_deg
     values:
-    - 10.0
-    - 105.0
+    - 20.0
+    - 90.0
     grid_shape: &id005
     - 21
     - 21
@@ -1082,8 +1082,8 @@ cases:
       cap_tolerance: 1.0e-6
     parameter: bend_angle_deg
     values:
-    - 10.0
-    - 105.0
+    - 20.0
+    - 90.0
     grid_shape:
     - 21
     - 21

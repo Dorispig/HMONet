@@ -27,7 +27,6 @@ Small commits with descriptive messages are preferred. Do not rewrite published 
 ## 3. Required checks
 
 ```bash
-python -m unittest discover -s tests -p "test_*.py" -v
 python -m pytest tests -q
 python scripts/experiments/run.py --help
 python scripts/train/train_2d.py --help

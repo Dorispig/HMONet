@@ -457,7 +457,6 @@ class TestTrainingIntegration:
                     "box",
                     [{}, {}, {}],
                     grid_shape=(4, 4, 4),
-                    sample_count=2,
                     output_root=root,
                 )
             for dimension, path, dataset_class, module in (

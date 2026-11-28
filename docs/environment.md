@@ -30,11 +30,10 @@ python -c "from src.numerics.traditional.cudss_solver import load_cudss; load_cu
 
 ```bash
 python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.device_count())"
-python -m unittest discover -s tests -p "test_*.py" -v
 python -m pytest tests -q
 ```
 
-项目同时包含 `unittest` 类和 pytest 风格测试函数，因此发布前必须执行两条测试命令。只安装 `requirements.txt` 时可以运行项目，但不能声称已完成全部测试。
+pytest 会统一收集测试类和独立测试函数。运行前请安装 `requirements-dev.txt`，各测试文件和命令见[测试说明](../tests/README.md)。
 
 ## Windows 与 Linux
 
