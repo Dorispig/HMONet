@@ -1,5 +1,8 @@
 # 二维评估命令行
 
+本页对应直接评估入口。使用 `--case` 选择 YAML 案例、用逗号分隔 `--methods`；联合入口使用 `--dataset` 和空格分隔的 `--models`。已保存网格的纯分析使用 `--analysis-only`，与强制重新生成互斥。
+
+
 二维评估入口为 `scripts/evaluate/evaluate_2d.py`。训练后优先使用串联入口自动评估；本入口用于重新分析或评估已有 checkpoint。完整正式流程见 [二维训练—评估说明](train_evaluate_cli.md)。
 
 ## 统一简写

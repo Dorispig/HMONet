@@ -96,3 +96,7 @@ python scripts/data/generate_datasets.py --dimension 3 --families all --split ex
 | 三维九个默认外推数据集，同一队列四卡执行 | `python scripts/train/run_formal_batch.py --dimension 3 --gpus 0 1 2 3` |
 
 批量入口通过 `formal-four` 选择四个模型，逐数据集生成六方法结果。训练和联合评估属于同一个数据集任务。任务失败先记日志再继续。多 GPU 日志位于 `outputs/gpu_queue/formal/batch/<维度>/seed_<种子>/<run-tag>/<数据集>/run.log`，并在批次目录汇总为 `queue_summary.json`。追加 `--dry-run` 只查看调度。ResMetaMesh 单独训练或评估与其他模型共用正式入口，模型名为 `resmetamesh`，默认评估检查点为 `final.pt`。
+
+### 三维 ResMetaMesh 续评
+
+`run_formal_batch.py --dimension 3 --resmetamesh-only --evaluate-only` 只续评九个默认数据集；加 `--dry-run` 逐项检查拟用的检查点和网格复用计划。完整四卡命令和显式路径配置见[三维命令](../configs/3D/formal_external_commands.md#四-gpu-续评九个三维-resmetamesh-数据集)。

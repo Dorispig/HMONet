@@ -1,5 +1,8 @@
 # 二维正式训练命令行
 
+本页负责训练参数及训练产物。数据准备看[生成命令](../../data/2D/generation_commands.md)，训练后评估看[联合入口](train_evaluate_cli.md)。
+
+
 二维单独训练入口为 `scripts/train/train_2d.py`。日常正式运行建议使用 `scripts/train/train_evaluate.py`，使训练和评估始终绑定同一次 checkpoint；完整串联流程见 [二维训练—评估说明](train_evaluate_cli.md)。
 
 ## 短数据集名

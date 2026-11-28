@@ -1,5 +1,8 @@
 # 二维正式训练—评估命令行
 
+本页描述单数据集联合入口和参数覆盖。九个默认数据集批量运行见[逐数据集命令](formal_external_commands.md)，其中的网格与参数以本目录的 `evaluate.yaml` 为准。
+
+
 统一入口为 `scripts/train/train_evaluate.py`。它将训练、checkpoint 固定和评估组合为一个完整任务，推荐用于正式实验。
 
 ## 基本规则

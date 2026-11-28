@@ -95,3 +95,29 @@ python scripts/train/run_formal_batch.py --dimension 3
 ```
 
 可追加 `--gpus 0 1 2 3`，每张卡完成一个数据集的全部训练和评估后领取下一项。单卡可指定 `--device cuda:0`。默认种子为 `20261030`，run-tag 为 `v1`。失败的数据集会记录并跳过，全部任务结束后汇总。加 `--dry-run` 可查看命令和调度计划。匹配配置的已完成训练会复用。
+
+## 四 GPU 续评九个三维 ResMetaMesh 数据集
+
+在服务器的项目根目录运行。每张卡处理完一个数据集后领取下一个。
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 3 --resmetamesh-only --evaluate-only --seed 20261030 --run-tag v1 --gpus 0 1 2 3
+```
+
+续评优先用已保存网格记录的 SHA-256 定位原来的 `final.pt`。没有可核验的网格记录时，只有一个候选才会自动使用。先核验已保存的 ResMetaMesh 网格，再适配和评估缺失、无法复用或已记录失败的工况。其他五种方法从现有网格读取，成功工况生成或复用六方法对比。结果仍写入 `outputs/results/3D`。每个数据集的日志和批次汇总位于 `outputs/gpu_queue/formal/3D/resmetamesh/seed_20261030/v1/resume/`。所有任务处理完后汇总失败，存在失败时返回非零退出码。可附加 `--dry-run` 仅查看任务计划。
+
+续评的 `--seed` 和 `--run-tag` 只区分日志。若同一数据集有多个候选且无从确认原权重，可追加 `--resmetamesh-checkpoints checkpoints.json`。JSON 的键为数据集名称，值为现有 `final.pt` 的绝对路径或相对仓库根目录的路径。可以只指定有歧义的数据集。指定的权重若与已有网格记录不一致，该数据集会报错并保留已有结果。
+
+```json
+{
+  "cah_t_ext_2_500_21_21_11": "outputs/checkpoints/3D/cah_t_ext_2_500_21_21_11/ResMetaMesh/<实际训练时间目录>/final.pt"
+}
+```
+
+### 启动前预检续评工况
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 3 --resmetamesh-only --evaluate-only --seed 20261030 --run-tag v1 --gpus 0 1 2 3 --dry-run
+```
+
+预检逐数据集打印实际选择的 `final.pt`、选择依据以及每个参数和规模的处理计划。存在歧义、缺失检查点或不兼容的受保护结果时，先继续检查其他数据集，再返回非零。预检核对已保存网格文件和输入签名，不运行训练、适配或评估分析，也不写评估结果。核验有归档的三维工况时可能会在 CPU 上构造边界端面。正式评估还需要核验五个对比方法的归档。

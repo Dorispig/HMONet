@@ -4,14 +4,14 @@
 
 | 套件 | 研究问题 | 主要实验 |
 | --- | --- | --- |
-| `ex1` | 精确硬边界约束 | CCAP基线、RAP、Coons残差 |
-| `ex2` | 采样策略与对比模型 | 均匀/自适应/边界层采样、MeshONet、PI-MeshONet |
-| `ex3` | 网络架构 | ModifiedMLP、交叉注意力、边界层解码器、解耦权重、QG-HMONet及组合 |
-| `ex4` | PDE求导方式 | 安全中心差分、全开域差分、自动微分、边界单边差分 |
-| `ex5` | 屏障权重与阈值 | 归一化Jacobian/SVD的权重和阈值扫描 |
-| `ex6` | 有限差分步长 | PDE与Jacobian共用差分步长扫描 |
-| `ex7` | 坐标增强阶数 | power-Fourier最高幂次 `P=1,2,3,4,5` |
-| `ex8` | 损失项组成 | 归一化PDE、PDE+Jacobian、PDE+SVD、完整目标 |
+| [`ex1`](ex1/README.md) | 精确硬边界约束 | CCAP基线、RAP、Coons残差 |
+| [`ex2`](ex2/README.md) | 采样策略与对比模型 | 均匀/自适应/边界层采样、MeshONet、PI-MeshONet |
+| [`ex3`](ex3/README.md) | 网络架构 | ModifiedMLP、交叉注意力、边界层解码器、解耦权重、QG-HMONet及组合 |
+| [`ex4`](ex4/README.md) | PDE求导方式 | 安全中心差分、全开域差分、自动微分、边界单边差分 |
+| [`ex5`](ex5/README.md) | 屏障权重与阈值 | 归一化Jacobian/SVD的权重和阈值扫描 |
+| [`ex6`](ex6/README.md) | 有限差分步长 | PDE与Jacobian共用差分步长扫描 |
+| [`ex7`](ex7/README.md) | 坐标增强阶数 | power-Fourier最高幂次 `P=1,2,3,4,5` |
+| [`ex8`](ex8/README.md) | 损失项组成 | 归一化PDE、PDE+Jacobian、PDE+SVD、完整目标 |
 | [`ex9`](ex9/README.md) | 齿形网格的 Jacobian 屏障权重 | 仅归一化 PDE 基线，以及 0.001 至 10000 的八种权重 |
 
 `ex1`、`ex2`、`ex4` 和 `ex9` 的基线直接继承当前二维正式 HMONet 配置。`ex3`、`ex5`、`ex6`、`ex7` 和 `ex8` 使用各自 README 中定义的受控基线。
@@ -22,7 +22,7 @@
 python scripts/experiments/run.py <suite> [baseline] <experiment|all> [options]
 ```
 
-`all`只运行套件内变体，不包含基线；只有显式写出`baseline`才会运行基线。常用参数：
+`all`只运行套件内变体，不包含基线；只有显式写出`baseline`才会运行基线。统一入口加 `--help` 可查看参数。各套件的短别名、完整变体名和只训练、只评估示例见上表。常用参数：
 
 - `--dataset NAME`：覆盖数据集；
 - `--seed S...`：一个或多个随机种子；
@@ -30,13 +30,14 @@ python scripts/experiments/run.py <suite> [baseline] <experiment|all> [options]
 - `--values V...`：评估参数；
 - `--tag TAG`：输出标签（仅限字母、数字、`.`、`_`、`-`；超出预留路径空间时仅提示警告）；
 - `--gpus 0 1 2 3`：动态多GPU任务队列；
+- `--dry-run`：查看所选变体的运行计划；
 - `--train-only`或`--evaluate-only`：只执行一个阶段；
 - `--force`：替换所选训练与评估；
 - `--no-plots`：不生成任何新评估图片；
 - `--quality-plots all`：额外生成全部质量指标图与对应比较图；
 - `--quality-plots scaled_jacobian max_angle`：只生成指定指标的单方法图和多方法对比图。默认不生成质量图片，完整数值汇总仍会保留。
 
-三维评估中，`--quality-plots` 会按指标适用维度分别输出：`max_angle`、`min_angle`、`skewness`、`orthogonality`、`degenerate_cell` 等公共指标同时生成体网格和中间切片图；`minimum_scaled_jacobian`、`center_jacobian`、`center_condition_number`、`edge_aspect_ratio`、`cell_volume`、`flipped_cell` 仅生成体网格图；`jacobian`、`scaled_jacobian`、`aspect_ratio`、`concave_vertex_count`、`self_intersection`、`intersecting_cell`、`flipping_cell` 仅生成切片图。`all` 会生成两类网格上全部当前启用的质量图。
+正式三维评估的独立入口见[三维评估文档](../configs/3D/evaluate_cli.md)。其中`--quality-plots` 会按指标适用维度分别输出：`max_angle`、`min_angle`、`skewness`、`orthogonality`、`degenerate_cell` 等公共指标同时生成体网格和中间切片图；`minimum_scaled_jacobian`、`center_jacobian`、`center_condition_number`、`edge_aspect_ratio`、`cell_volume`、`flipped_cell` 仅生成体网格图；`jacobian`、`scaled_jacobian`、`aspect_ratio`、`concave_vertex_count`、`self_intersection`、`intersecting_cell`、`flipping_cell` 仅生成切片图。`all` 会生成两类网格上全部当前启用的质量图。
 
 完整评估结果统一写入：
 
@@ -58,4 +59,3 @@ experiments/<exN>/queue_logs/<dataset>/<experiment>/seed_<seed>/<run-tag>/
 - [自监督物理损失探索与失败模式汇总](reports/self_supervised_loss_exploration_summary.md)
 - [硬边界约束公式对比](reports/hard_boundary_mapping_comparison.md)
 - [旧架构变体质量对比](reports/legacy_architecture_variants_quality_comparison.md)
-

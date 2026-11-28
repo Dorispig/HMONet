@@ -105,22 +105,8 @@ def solve_pde(geometry, shape, options, initial=None, iterations=None):
     return points, dict(info, boundary_max_coordinate_error=maximum_error)
 
 
-def generate(
-    directory,
-    method,
-    geometry,
-    shape,
-    mapping,
-    options,
-    checkpoint,
-    train_config,
-    version,
-    models,
-    defer=False,
-    published_directory=None,
-):
-    """Reuse only the matching method's mesh; an unavailable method is never TFI."""
-    directory = ensure_output_directory(directory, context="Evaluation generation cache")
+def generation_inputs(method, geometry, shape, mapping, options, checkpoint, train_config, version):
+    """Describe the inputs used to validate a saved generation artifact."""
     network = method in ("HMONet", "QG-HMONet", "MeshONet", "PI-MeshONet", "ResMetaMesh")
     signature_data = {
         "implementation": version,
@@ -162,22 +148,50 @@ def generate(
                 )
             }
         )
+    return signature_data
+
+
+def saved_generation_matches(path, metadata, signature, inputs, *, analysis_only):
+    return (
+        path.is_file()
+        and metadata.get("file_sha256") == file_digest(path)
+        and _matches_generation(metadata, signature, inputs, analysis_only)
+    )
+
+
+def generate(
+    directory,
+    method,
+    geometry,
+    shape,
+    mapping,
+    options,
+    checkpoint,
+    train_config,
+    version,
+    models,
+    defer=False,
+    published_directory=None,
+):
+    """Reuse only the matching method's mesh; an unavailable method is never TFI."""
+    directory = ensure_output_directory(directory, context="Evaluation generation cache")
+    network = method in ("HMONet", "QG-HMONet", "MeshONet", "PI-MeshONet", "ResMetaMesh")
+    signature_data = generation_inputs(
+        method, geometry, shape, mapping, options, checkpoint, train_config, version
+    )
     signature = digest(signature_data)
     cache_path = directory / "generation.npz"
     pending_key = (str(cache_path.resolve()), signature)
     generated_in_batch = pending_key in models.get("batched_generation", set())
     metadata = read_json(directory / "generation_metadata.json", {})
-    cache_file_valid = (
-        cache_path.is_file()
-        and metadata.get("file_sha256") == file_digest(cache_path)
-    )
     reusable = (
         (
             (options["reuse_generated_results"] and not options["force_regenerate"])
             or generated_in_batch
         )
-        and cache_file_valid
-        and _matches_generation(metadata, signature, signature_data, options["analysis_only"])
+        and saved_generation_matches(
+            cache_path, metadata, signature, signature_data, analysis_only=options["analysis_only"]
+        )
     )
     if reusable:
         if defer:
@@ -202,12 +216,8 @@ def generate(
     ):
         published_mesh = published_directory / "mesh.npy"
         published = read_json(published_directory / "generation_metadata.json", {})
-        published_file_valid = (
-            published_mesh.is_file()
-            and published.get("file_sha256") == file_digest(published_mesh)
-        )
-        if published_file_valid and _matches_generation(
-            published, signature, signature_data, options["analysis_only"]
+        if saved_generation_matches(
+            published_mesh, published, signature, signature_data, analysis_only=options["analysis_only"]
         ):
             if defer:
                 return None
