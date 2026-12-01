@@ -66,7 +66,7 @@ def main(argv=None):
         "--output",
         type=Path,
         default=ROOT
-        / "outputs/benchmarks"
+        / "outputs/tests/benchmarks"
         / datetime.now().strftime("evaluation_speed_%Y%m%d_%H%M%S"),
     )
     args = parser.parse_args(argv)

@@ -110,7 +110,7 @@ def main(argv=None):
     parser.add_argument("--values", nargs="+", type=float, default=(0.62, 0.65))
     parser.add_argument("--grids", nargs="+", type=int, default=(101,))
     parser.add_argument("--device", default="auto")
-    parser.add_argument("--output-root", type=Path, default=ROOT / "outputs/rm_adapt")
+    parser.add_argument("--output-root", type=Path, default=ROOT / "outputs/tests/rm_adapt")
     args = parser.parse_args(argv)
     if min(args.steps) < 1 or min(args.grids) < 3 or min(args.pretrain_updates) < 1:
         parser.error("Positive step counts and grids of at least three nodes are required")

@@ -1794,6 +1794,11 @@ def main(argv=None):
     parser.add_argument("--best-model-metric", choices=["dataset_mse", "training_loss"])
     parser.add_argument("--hmonet-mapping-mode", choices=mapping_mode_choices())
     parser.add_argument(
+        "--projection-coefficient-mode",
+        choices=("full", "geometry_only", "location_only"),
+        help="Select which HMONet projection coefficient factors participate in the hard map.",
+    )
+    parser.add_argument(
         "--boundary-self-attention-enabled",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -2170,6 +2175,7 @@ def main(argv=None):
         ] = args.hmonet_mapping_mode
     hmonet_model = config.setdefault("model", {}).setdefault("hmonet", {})
     for option in (
+        "projection_coefficient_mode",
         "boundary_self_attention_enabled",
         "projection_mlp_hidden_dim",
         "weight_head_mlp_enabled",

@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
 from src.evaluation.artifacts import write_json
 from src.evaluation.configuration import create_geometry
 from src.evaluation.downstream import (
+    collect_archived_rows,
     solve_downstream_case,
     summarize_rows,
 )
@@ -151,7 +152,9 @@ def main(argv=None):
                             zoom_bounds=zoom_bounds,
                         )
                     )
-    summarize_rows(all_rows, output_root / "aggregate")
+    archived_rows = collect_archived_rows(output_root)
+    summarize_rows(archived_rows, output_root / "aggregate")
+    manifest["archived_datasets"] = sorted({row["dataset"] for row in archived_rows})
     write_json(output_root / "aggregate" / "run_manifest.json", manifest)
     print(f"downstream_results={output_root}", flush=True)
     return all_rows

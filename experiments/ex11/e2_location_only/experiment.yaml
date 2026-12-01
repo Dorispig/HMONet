@@ -1,0 +1,6 @@
+schema_version: 1
+experiment: e2_location_only
+variants:
+  - name: e2_location_only
+    value: location_only
+    overrides: [--projection-coefficient-mode, location_only]

@@ -41,7 +41,7 @@ def main():
         "--output",
         type=Path,
         default=ROOT
-        / "outputs/benchmarks"
+        / "outputs/tests/benchmarks"
         / ("curve_kernels_" + datetime.now().strftime("%Y%m%d_%H%M")),
     )
     parser.add_argument("--warmups", type=int, default=40)

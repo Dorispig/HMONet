@@ -1,20 +1,23 @@
 # 消融实验套件
 
-活动消融实验已经按当前纯自监督 HMONet 的研究问题重新编号，且当前均为二维实验。旧监督式、曲边目标插值和分阶段微调实验已清理，其结论保存在 [reports](reports/) 中。
+当前套件均为二维实验。IEEE 正文消融对应 ex1、ex10、ex11，附录包含 ex6 的归档步长结果及 ex12 的采样数量方案。ex2 的采样比例和 ex8 的屏障组成结果保留为项目历史记录。ex3、ex4、ex5、ex7、ex9 可用于架构、数值求导和训练失败的诊断。旧实验及报告中的编号保持有效，历史结论见 [reports](reports/) 。
 
 | 套件 | 研究问题 | 主要实验 |
 | --- | --- | --- |
 | [`ex1`](ex1/README.md) | 精确硬边界约束 | CCAP基线、RAP、Coons残差 |
-| [`ex2`](ex2/README.md) | 采样策略与对比模型 | 均匀/自适应/边界层采样、MeshONet、PI-MeshONet |
+| [`ex2`](ex2/README.md) | 固定预算下的采样比例 | 400 点的均匀与自适应分配，归档包含 200/200 基线 |
 | [`ex3`](ex3/README.md) | 网络架构 | ModifiedMLP、交叉注意力、边界层解码器、解耦权重、QG-HMONet及组合 |
 | [`ex4`](ex4/README.md) | PDE求导方式 | 安全中心差分、全开域差分、自动微分、边界单边差分 |
 | [`ex5`](ex5/README.md) | 屏障权重与阈值 | 归一化Jacobian/SVD的权重和阈值扫描 |
 | [`ex6`](ex6/README.md) | 有限差分步长 | PDE与Jacobian共用差分步长扫描 |
-| [`ex7`](ex7/README.md) | 坐标增强阶数 | power-Fourier最高幂次 `P=1,2,3,4,5` |
+| [`ex7`](ex7/README.md) | 坐标增强 | power–Fourier 阶数与 12、18 维 legacy 的同维对照 |
 | [`ex8`](ex8/README.md) | 损失项组成 | 归一化PDE、PDE+Jacobian、PDE+SVD、完整目标 |
 | [`ex9`](ex9/README.md) | 齿形网格的 Jacobian 屏障权重 | 仅归一化 PDE 基线，以及 0.001 至 10000 的八种权重 |
+| [`ex10`](ex10/README.md) | PDE 残差归一化 | 当前协议下仅比较原始残差和归一化残差 |
+| [`ex11`](ex11/README.md) | 投影系数分解 | 完整系数乘积、仅几何系数、仅位置系数 |
+| [`ex12`](ex12/README.md) | 均匀采样点数量 | 每条几何使用 100、200、400、600、800 个全局均匀采样中心 |
 
-`ex1`、`ex2`、`ex4` 和 `ex9` 的基线直接继承当前二维正式 HMONet 配置。`ex3`、`ex5`、`ex6`、`ex7` 和 `ex8` 使用各自 README 中定义的受控基线。
+`ex1`、`ex2`、`ex4`、`ex9`、`ex10`、`ex11` 和 `ex12` 的基线直接继承当前二维正式 HMONet 配置。`ex3`、`ex5`、`ex6`、`ex7` 和 `ex8` 使用各自 README 中定义的受控基线。
 
 ## 统一命令
 

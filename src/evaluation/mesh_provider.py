@@ -19,6 +19,7 @@ METHOD_ALIASES = {
     "pimeshonet": "PI-MeshONet",
     "pi-meshonet": "PI-MeshONet",
     "hmonet": "HMONet",
+    "resmetamesh": "ResMetaMesh",
 }
 
 

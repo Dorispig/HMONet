@@ -7,9 +7,13 @@ output_root: outputs/downstream/poisson_2d
 
 datasets:
   - air_t_ext_1_500_41_41
+  - esa_ext_1_500_41_41
+  - rse_ext_1_500_41_41
   - run_ext_1_500_41_41
+  - vsc_ext_1_500_41_41
+  - tri_p_ext_1_500_41_41
 
-methods: [tfi, pde, meshonet, pimeshonet, hmonet]
+methods: [tfi, pde, meshonet, pimeshonet, hmonet, resmetamesh]
 protocols: [raw, exact_boundary_control]
 save_plots: true
 
@@ -27,13 +31,10 @@ solver:
   estimate_condition: false
   determinant_tolerance: 1.0e-12
 
+# All six cases inherit their values and 101/201/401 grids from evaluate.yaml.
 case_overrides:
   air_t_ext_1_500_41_41:
-    values: [0.62, 0.65]
-    grid_shapes: [[101, 101], [201, 201], [401, 401]]
     # Optional [xmin, xmax, ymin, ymax] for the high-curvature error zoom.
     zoom_bounds: null
   run_ext_1_500_41_41:
-    values: [1.52, 1.55]
-    grid_shapes: [[101, 101], [201, 201], [401, 401]]
     zoom_bounds: [0.8, 2.2, 0.2, 1.2]

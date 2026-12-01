@@ -139,10 +139,10 @@ experiments/<suite>/
 
 ```bash
 # 直接拼接现有网格图
-python scripts/visualize/compose_paper_figure.py --images pde.png hmonet.png meshonet.png pimeshonet.png --rows 1 --cols 4 --panel-titles PDE HMONet MeshONet PI-MeshONet --output paper/figures/mesh_comparison --formats png pdf
+python scripts/visualize/compose_paper_figure.py --images pde.png hmonet.png meshonet.png pimeshonet.png --rows 1 --cols 4 --panel-titles PDE HMONet MeshONet PI-MeshONet --output paper/IEEE/figures/mesh_comparison --formats png pdf
 
 # 从二维网格数据重新绘制统一色标的质量图
-python scripts/visualize/compose_paper_figure.py --mesh-files pde/mesh.npy hmonet/mesh.npy meshonet/mesh.npy pimeshonet/mesh.npy --shape 101 101 --mode quality --metric max_angle --dataset air_t_ext_1_500_21_21 --value 0.62 --rows 1 --cols 4 --show-boundary --show-grid-lines --colorbar-label "Maximum angle (deg)" --output paper/figures/max_angle_comparison --formats png pdf
+python scripts/visualize/compose_paper_figure.py --mesh-files pde/mesh.npy hmonet/mesh.npy meshonet/mesh.npy pimeshonet/mesh.npy --shape 101 101 --mode quality --metric max_angle --dataset air_t_ext_1_500_21_21 --value 0.62 --rows 1 --cols 4 --show-boundary --show-grid-lines --colorbar-label "Maximum angle (deg)" --output paper/IEEE/figures/max_angle_comparison --formats png pdf
 ```
 
 质量图若采用 `--mesh-files`，脚本会根据全部面板共同确定 `vmin/vmax`，并只绘制一个 colorbar；也可用 `--vmin`、`--vmax`、`--cmap` 显式固定。直接组合已有质量 PNG 时，原图若带有独立 colorbar，应通过 `--crop LEFT TOP RIGHT BOTTOM` 先裁掉原色标，再由脚本添加统一色标。

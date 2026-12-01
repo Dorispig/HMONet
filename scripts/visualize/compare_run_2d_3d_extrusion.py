@@ -30,7 +30,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--depth", type=float, default=1.5)
     parser.add_argument("--radius", type=float, default=0.25)
-    parser.add_argument("--output", default="outputs/validation/run_2d_vs_run_e_cross_section.png")
+    parser.add_argument("--output", default="outputs/tests/validation/run_2d_vs_run_e_cross_section.png")
     args = parser.parse_args(argv)
     two_d = rounded_u_notch_boundary(depth=args.depth, radius=args.radius)
     three_d = rounded_u_notch_extrusion_boundary(depth=args.depth, radius=args.radius)

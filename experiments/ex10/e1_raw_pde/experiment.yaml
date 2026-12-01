@@ -1,0 +1,6 @@
+schema_version: 1
+experiment: e1_raw_pde
+variants:
+  - name: e1_raw_pde
+    value: raw_pde
+    overrides: [--no-hmonet-physics-scale-invariant-pde-enabled]

@@ -121,3 +121,20 @@ python scripts/train/run_formal_batch.py --dimension 3 --resmetamesh-only --eval
 ```
 
 预检逐数据集打印实际选择的 `final.pt`、选择依据以及每个参数和规模的处理计划。存在歧义、缺失检查点或不兼容的受保护结果时，先继续检查其他数据集，再返回非零。预检核对已保存网格文件和输入签名，不运行训练、适配或评估分析，也不写评估结果。核验有归档的三维工况时可能会在 CPU 上构造边界端面。正式评估还需要核验五个对比方法的归档。
+
+## 单独评估 bad_a 并生成六方法对比
+
+以下命令在服务器项目根目录运行，使用 GPU 0，对 20° 和 90° 各评估 41×41×11、81×81×11。按需运行 Raw、Direct 或 IDW。后处理参数仅作用于 MeshONet 和 PI-MeshONet。各方式的联合对比保存在各工况的 `comparisons/` 下。
+
+```bash
+# Raw
+python scripts/train/train_evaluate.py --dimension 3 --dataset bad_a_ext_2_500_21_21_11 --models formal-four --evaluate-only --evaluate-methods tfi,pde,meshonet,pimeshonet,hmonet,resmetamesh --grids 41x41x11 81x81x11 --values 20 90 --seed 20261030 --run-tag v1 --device cuda:0 --evaluate-args="--meshonet-boundary-projection none --pimeshonet-boundary-projection none"
+
+# Direct
+python scripts/train/train_evaluate.py --dimension 3 --dataset bad_a_ext_2_500_21_21_11 --models formal-four --evaluate-only --evaluate-methods tfi,pde,meshonet,pimeshonet,hmonet,resmetamesh --grids 41x41x11 81x81x11 --values 20 90 --seed 20261030 --run-tag v1 --device cuda:0 --evaluate-args="--meshonet-boundary-projection direct --pimeshonet-boundary-projection direct"
+
+# IDW
+python scripts/train/train_evaluate.py --dimension 3 --dataset bad_a_ext_2_500_21_21_11 --models formal-four --evaluate-only --evaluate-methods tfi,pde,meshonet,pimeshonet,hmonet,resmetamesh --grids 41x41x11 81x81x11 --values 20 90 --seed 20261030 --run-tag v1 --device cuda:0 --evaluate-args="--meshonet-boundary-projection idw --pimeshonet-boundary-projection idw"
+```
+
+单卡 `--evaluate-only` 复用已有检查点。ResMetaMesh 默认使用 `final.pt`，其余模型使用 `best.pt`。若存在多个兼容检查点，当前入口按检查点父目录名、文件修改时间选择最新候选。这里的 `--seed` 和 `--run-tag` 不用于筛选检查点。

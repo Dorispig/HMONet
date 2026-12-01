@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -209,6 +210,15 @@ def solve_downstream_case(
                     zoom_bounds,
                 )
     return rows
+
+
+def collect_archived_rows(output_root):
+    """Read published case rows so partial runs preserve other cases in the aggregate."""
+    return [
+        row
+        for summary in sorted(Path(output_root).glob("*/*/*/*/*/summary.json"))
+        for row in json.loads(summary.read_text(encoding="utf-8-sig"))
+    ]
 
 
 def summarize_rows(rows, output_root):

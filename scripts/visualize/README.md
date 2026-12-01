@@ -32,7 +32,7 @@
 | `--panel-labels TEXT ...` | 空 | 每个面板左上角标签，例如 `"(a)" "(b)"`。 |
 | `--row-labels TEXT ...` | 空 | 每一行左侧标签。 |
 | `--column-labels TEXT ...` | 空 | 每一列上方标签。 |
-| `--output PATH` | 必填 | 输出文件路径或文件名前缀。建议输出到 `paper/figures/`。 |
+| `--output PATH` | 必填 | 输出文件路径或文件名前缀。建议输出到 `paper/IEEE/figures/`。 |
 | `--formats png pdf` | `png` | 当 `--output` 无扩展名时生成的格式列表。 |
 
 ### 全局版式与文字
@@ -111,7 +111,7 @@ python scripts/visualize/compose_paper_figure.py `
   --rows 1 --cols 4 `
   --panel-titles PDE HMONet MeshONet PI-MeshONet `
   --panel-labels "(a)" "(b)" "(c)" "(d)" `
-  --output paper/figures/air_t_mesh_062 `
+  --output paper/IEEE/figures/air_t_mesh_062 `
   --formats png pdf --dpi 600
 ```
 
@@ -125,7 +125,7 @@ python scripts/visualize/compose_paper_figure.py `
   --row-labels "Parameter = 0.62" "Parameter = 0.65" `
   --panel-labels "(a)" "(b)" "(c)" "(d)" "(e)" "(f)" `
   --panel-width 3.1 --panel-height 2.8 --wspace 0.04 --hspace 0.08 `
-  --output paper/figures/air_t_two_parameters --formats png pdf
+  --output paper/IEEE/figures/air_t_two_parameters --formats png pdf
 ```
 
 ### 3. 直接拼接已有质量图，并裁掉每张原图自己的 colorbar
@@ -138,7 +138,7 @@ python scripts/visualize/compose_paper_figure.py `
   --panel-titles PDE HMONet MeshONet PI-MeshONet `
   --cmap viridis --vmin 60 --vmax 180 `
   --colorbar-label "Maximum angle (deg)" `
-  --output paper/figures/air_t_max_angle_raster --formats png pdf
+  --output paper/IEEE/figures/air_t_max_angle_raster --formats png pdf
 ```
 
 此方式只适用于原图确实使用相同色图与同一数值范围的情形；否则应使用下面的网格重绘方式。
@@ -155,7 +155,7 @@ python scripts/visualize/compose_paper_figure.py `
   --show-boundary --show-grid-lines --no-show-axes --shared-limits `
   --mesh-color "#1F2937" --mesh-linewidth 0.34 --mesh-alpha 0.90 `
   --boundary-color "#D62728" --boundary-linewidth 1.8 `
-  --output paper/figures/air_t_mesh_rerendered --formats png pdf --dpi 600
+  --output paper/IEEE/figures/air_t_mesh_rerendered --formats png pdf --dpi 600
 ```
 
 ### 5. 从二维网格生成共享色标的质量图
@@ -174,7 +174,7 @@ python scripts/visualize/compose_paper_figure.py `
   --cmap viridis --vmin 60 --vmax 180 `
   --quality-edge-color "#303030" --mesh-linewidth 0.10 `
   --colorbar --colorbar-label "Maximum angle (deg)" `
-  --output paper/figures/air_t_max_angle_shared --formats png pdf --dpi 600
+  --output paper/IEEE/figures/air_t_max_angle_shared --formats png pdf --dpi 600
 ```
 
 省略 `--quality-data-files` 时，脚本会直接基于 `mesh.npy` 重算 `--metric`。当要复用评估期间的既有质量数值时，建议保留并提供该文件。
@@ -189,7 +189,7 @@ python scripts/visualize/compose_paper_figure.py `
   --no-show-boundary --no-show-grid-lines --no-show-axes `
   --cmap magma --vmin -1 --vmax 1 `
   --colorbar-label "Scaled Jacobian" `
-  --output paper/figures/scaled_jacobian_clean --formats png
+  --output paper/IEEE/figures/scaled_jacobian_clean --formats png
 ```
 
 ### 7. 从二维网格生成高曲率区域的局部图
@@ -205,7 +205,7 @@ python scripts/visualize/compose_paper_figure.py `
   --view-window 0.95 2.10 0.30 1.15 `
   --show-boundary --show-grid-lines --show-axes `
   --mesh-linewidth 0.50 --boundary-linewidth 2.0 `
-  --output paper/figures/run_notch_local_mesh --formats png pdf --dpi 600
+  --output paper/IEEE/figures/run_notch_local_mesh --formats png pdf --dpi 600
 ```
 
 质量局部图只需把上例中的 `--mode mesh` 改成 `--mode quality --metric max_angle`，并补充统一色标范围：
@@ -219,7 +219,7 @@ python scripts/visualize/compose_paper_figure.py `
   --view-window 0.95 2.10 0.30 1.15 `
   --show-boundary --show-grid-lines --show-axes `
   --vmin 60 --vmax 180 --colorbar-label "Maximum angle (deg)" `
-  --output paper/figures/run_notch_local_max_angle --formats png pdf --dpi 600
+  --output paper/IEEE/figures/run_notch_local_max_angle --formats png pdf --dpi 600
 ```
 
 已有 PNG/JPG 局部图只能使用相同的像素裁剪，例如 `--crop 0.25 0.35 0.75 0.90`。它不保证不同图片对应同一物理区域，因此不建议将其作为正式的局部方法比较图。
@@ -242,7 +242,7 @@ python scripts/visualize/compose_paper_figure.py `
   --panel-labels "(a)" "(b)" "(c)" "(d)" `
   --row-labels "Reference" "Operator models" `
   --column-labels "Classical" "Learned" `
-  --output paper/figures/all_options_quality `
+  --output paper/IEEE/figures/all_options_quality `
   --formats png pdf --dpi 600 `
   --figure-width 8.0 --figure-height 7.0 `
   --panel-width 3.6 --panel-height 3.0 --wspace 0.10 --hspace 0.15 `

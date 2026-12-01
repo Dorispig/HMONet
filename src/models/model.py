@@ -376,6 +376,7 @@ class HMONet2D(nn.Module):
         local_boundary_dim=32,
         boundary_decoder_hidden_dim=32,
         weight_adapter_hidden_dim=32,
+        projection_coefficient_mode="full",
     ):
         super().__init__()
         if branch_mlp_hidden_dim <= 0:
@@ -424,6 +425,11 @@ class HMONet2D(nn.Module):
         self.branch_mlp_hidden_dim = branch_mlp_hidden_dim
         self.branch_mlp_hidden_layer_num = branch_mlp_hidden_layer_num
         self.hmonet_mapping_mode = hmonet_mapping_mode
+        if projection_coefficient_mode not in ("full", "geometry_only", "location_only"):
+            raise ValueError(f"Unknown projection coefficient mode: {projection_coefficient_mode!r}")
+        if projection_coefficient_mode == "location_only" and not trunk_projection_coefficients_enabled:
+            raise ValueError("Location-only projection requires the location coefficient head.")
+        self.projection_coefficient_mode = projection_coefficient_mode
         self.modified_mlp_enabled = bool(modified_mlp_enabled)
         self.query_boundary_cross_attention_enabled = bool(
             query_boundary_cross_attention_enabled
@@ -617,16 +623,21 @@ class HMONet2D(nn.Module):
         return torch.sigmoid(logits)
 
     def projection_weights(self, joint_geometry, trunk_features):
-        """Return branch coefficients modulated by location-dependent trunk coefficients."""
-        branch_geometry = self.weight_geometry_adapter(joint_geometry)
-        location_features = self.weight_location_adapter(trunk_features)
-        branch = self._activate_projection_coefficients(self.weight_head(branch_geometry))
-        if self.trunk_projection_head is None:  # archived checkpoint compatibility
-            return branch.unsqueeze(-2)
+        """Use a unit factor in place of the omitted coefficient head."""
+        mode = self.projection_coefficient_mode
+        if mode != "location_only":
+            branch_geometry = self.weight_geometry_adapter(joint_geometry)
+            branch = self._activate_projection_coefficients(
+                self.weight_head(branch_geometry)
+            ).unsqueeze(-2)
+            if mode == "geometry_only" or self.trunk_projection_head is None:
+                return branch
         location = self._activate_projection_coefficients(
-            self.trunk_projection_head(location_features)
+            self.trunk_projection_head(self.weight_location_adapter(trunk_features))
         )
-        return branch.unsqueeze(-2) * location
+        if mode == "location_only":
+            return location
+        return branch * location
 
     def _enhance_query_features(self, p_x, p_y, trunk_features):
         if self.query_boundary_attention is None:

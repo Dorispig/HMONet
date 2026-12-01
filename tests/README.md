@@ -119,3 +119,22 @@ python -m pytest tests -q --basetemp $testRoot
 | [`reports/boundary_feasibility/cap_reuse_benchmark/offline/test_cap_reuse.py`](../reports/boundary_feasibility/cap_reuse_benchmark/offline/test_cap_reuse.py) | 历史 CUDA 基准。脚本依赖原机器的绝对路径，具体条件见[归档说明](../reports/boundary_feasibility/cap_reuse_benchmark/README.md) | 在该脚本目录使用 `python test_cap_reuse.py` |
 
 新回归测试应使用 `test_*.py` 文件名，加入对应功能的测试文件，优先用小型数据和 pytest 的临时目录。耗时较长的测试可加 `@pytest.mark.slow`。正式训练、论文绘图和性能扫描的入口应放在各自的复现说明里。
+
+## 离线测试输出
+
+离线试验和诊断的归档统一放在 `outputs/tests/`。各脚本的
+`--output-root`、`--output-dir` 或 `--output` 仍可覆盖对应默认路径。
+
+| 默认目录 | 内容 |
+| --- | --- |
+| `outputs/tests/rm_adapt/` | ResMetaMesh 适配步数试验 |
+| `outputs/tests/rm_budget/` | ResMetaMesh 预训练预算试验 |
+| `outputs/tests/rm_capacity/` | ResMetaMesh 容量试验 |
+| `outputs/tests/rm_fca130/` | 已归档的 130° 适配排查记录 |
+| `outputs/tests/benchmarks/` | 性能基准及历史脚本 |
+| `outputs/tests/validation/` | 几何与数据布局核验产物 |
+| `outputs/tests/archive/` | 历史数据集核验记录和旧边界可视化 |
+| `outputs/tests/research_archive/` | 旧消融对比、齿形离线训练和论文绘图试验 |
+
+历史日志记录运行当时的路径。复用归档中的检查点时，请使用它在
+`outputs/tests/` 下的实际路径。

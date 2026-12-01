@@ -53,27 +53,55 @@ orders. The integral errors are evaluated at physical Gauss points against the
 manufactured value and gradient, so they do not depend on logical interpolation
 from a second mesh.
 
-## Run
+## Run the manuscript benchmark
+
+The default config runs all six manuscript families with TFI, PDE-Winslow,
+MeshONet, PI-MeshONet, HMONet, and ResMetaMesh. It inherits the listed values
+and grids from the formal evaluation config. All cases use 101×101, 201×201,
+and 401×401 nodes, both manufactured fields, and both boundary protocols.
+
+| Dataset | Formal evaluation values |
+|---|---|
+| air_t_ext_1_500_41_41 | 0.62, 0.65 |
+| esa_ext_1_500_41_41 | 0.72, 0.75 |
+| rse_ext_1_500_41_41 | 0.42, 0.46, 0.50, 0.55, 0.60 |
+| run_ext_1_500_41_41 | 1.52, 1.55 |
+| vsc_ext_1_500_41_41 | 0.85, 0.90, 0.95 |
+| tri_p_ext_1_500_41_41 | 0.42, 0.48 |
+
+Run all six from the project root (1,152 solve attempts):
 
 ```bash
 python scripts/downstream/run_poisson_2d.py --config configs/downstream/poisson_2d.yaml
 ```
 
-One case can be selected without editing YAML:
+Run only the remaining four when the airfoil and U-notch are already
+available in the same output root (864 attempts):
 
-```bash
-python scripts/downstream/run_poisson_2d.py --dataset run_ext_1_500_41_41 --values 1.52 1.55 --grids 101 201 401 --methods pde meshonet pimeshonet hmonet --protocols raw exact_boundary_control
-```
+~~~bash
+python scripts/downstream/run_poisson_2d.py --dataset esa_ext_1_500_41_41 --dataset rse_ext_1_500_41_41 --dataset vsc_ext_1_500_41_41 --dataset tri_p_ext_1_500_41_41
+~~~
 
-Select one manufactured field when a focused check is needed:
+All six datasets are stored side by side under outputs/downstream/poisson_2d.
+After a partial run, aggregate/ is rebuilt from all saved case summaries
+under that root. Only the requested cases are solved again.
 
-```bash
-python scripts/downstream/run_poisson_2d.py --dataset run_ext_1_500_41_41 --values 1.55 --grids 101 201 401 --solutions exponential_sine --methods pde meshonet pimeshonet hmonet --protocols raw
-```
+Generate the six-family manuscript figures and tables without solving again:
 
-If an input archive is missing, first run the standard evaluation at the same
-parameter and grid size with compact output disabled or generation-only output
-enabled. The downstream benchmark intentionally does not guess checkpoints.
+~~~bash
+python scripts/paper/summarize_downstream_poisson.py --source outputs/downstream/poisson_2d --output outputs/reports/2D/downstream_poisson_six
+~~~
+
+Convergence figures show the lowest and highest evaluated parameter in each
+family. The CSV files retain all parameters.
+
+For a focused one-case run, supply the dataset and optional --values,
+--grids, --methods, --solutions, or --protocols. An explicit --output-root
+can be used for exploratory results that should be kept separate.
+
+Both protocols start from the standard evaluator's six-method Raw archive.
+If an archive is missing a method, generate or restore it from the corresponding
+formal evaluation before running this benchmark.
 
 ## Retained results
 

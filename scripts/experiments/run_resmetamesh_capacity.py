@@ -95,7 +95,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=20261030)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--train-config", type=Path, default=ROOT / "configs/2D/train.yaml")
-    parser.add_argument("--output-root", type=Path, default=ROOT / "outputs/rm_capacity")
+    parser.add_argument("--output-root", type=Path, default=ROOT / "outputs/tests/rm_capacity")
     args = parser.parse_args(argv)
     if min(*args.widths, args.updates, args.adaptation_steps) < 1 or min(args.grids) < 3:
         parser.error("Widths and step counts must be positive and grid sizes must be at least 3")

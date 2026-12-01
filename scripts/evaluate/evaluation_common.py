@@ -905,6 +905,15 @@ def evaluate_object(
         "evaluation_identity": identity,
         "evaluation_fingerprint": evaluation_fingerprint,
     }
+    if dimension == 2 and not options["generation_only"] and "PDE_Winslow" in meshes:
+        reference = np.asarray(meshes["PDE_Winslow"], dtype=np.float64).reshape(*shape, 2)[1:-1, 1:-1]
+        if reference.size:
+            errors = {}
+            for method, mesh in meshes.items():
+                interior = np.asarray(mesh, dtype=np.float64).reshape(*shape, 2)[1:-1, 1:-1]
+                mse = float(np.mean((interior - reference) ** 2))
+                errors[method] = mse if np.isfinite(mse) else None
+            record["interior_mse_vs_pde"] = errors
     if dimension == 3 and not options["generation_only"]:
         record["middle_section_metrics"] = (
             read_json(comparison / "surface_quality_summary.json", {})

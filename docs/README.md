@@ -59,6 +59,9 @@
 | [experiments/ex7/README.md](../experiments/ex7/README.md) | 坐标增强消融 |
 | [experiments/ex8/README.md](../experiments/ex8/README.md) | 自监督损失函数消融 |
 | [experiments/ex9/README.md](../experiments/ex9/README.md) | 有向归一化 Jacobian 屏障权重消融 |
+| [experiments/ex10/README.md](../experiments/ex10/README.md) | 原始与归一化 PDE 残差消融 |
+| [experiments/ex11/README.md](../experiments/ex11/README.md) | CCAP 几何与位置系数分解消融 |
+| [experiments/ex12/README.md](../experiments/ex12/README.md) | 均匀采样点数量与训练成本消融 |
 | [scripts/paper/README.md](../scripts/paper/README.md) | 论文图片生成与齿形失败案例对照 |
 | [scripts/visualize/README.md](../scripts/visualize/README.md) | 网格、局部图及论文对比绘图工具 |
 | [src/numerics/traditional/README.md](../src/numerics/traditional/README.md) | TFI、Winslow 等传统数值实现 |

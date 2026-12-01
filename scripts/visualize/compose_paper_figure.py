@@ -21,7 +21,7 @@ Compose existing mesh figures::
     python scripts/visualize/compose_paper_figure.py \
       --images pde.png hmonet.png meshonet.png pimeshonet.png \
       --rows 1 --cols 4 --panel-titles PDE HMONet MeshONet PI-MeshONet \
-      --output paper/figures/air_t_mesh_comparison --formats png pdf
+      --output paper/IEEE/figures/air_t_mesh_comparison --formats png pdf
 
 Re-render four 2-D mesh arrays with the exact parameter boundary::
 
@@ -30,7 +30,7 @@ Re-render four 2-D mesh arrays with the exact parameter boundary::
       --shape 101 101 --dataset air_t_ext_1_500_21_21 --value 0.62 \
       --rows 1 --cols 4 --panel-titles PDE HMONet MeshONet PI-MeshONet \
       --show-boundary --show-grid-lines --no-show-axes \
-      --output paper/figures/air_t_mesh_comparison --formats png pdf
+      --output paper/IEEE/figures/air_t_mesh_comparison --formats png pdf
 
 Re-render a shared-scale quality panel figure::
 
@@ -40,7 +40,7 @@ Re-render a shared-scale quality panel figure::
           meshonet/grid_quality/quality_data.npz pimeshonet/grid_quality/quality_data.npz \
       --shape 101 101 --mode quality --metric max_angle --dataset air_t_ext_1_500_21_21 --value 0.62 \
       --rows 1 --cols 4 --show-boundary --show-grid-lines --colorbar-label "Maximum angle (deg)" \
-      --output paper/figures/air_t_max_angle --formats png pdf
+      --output paper/IEEE/figures/air_t_max_angle --formats png pdf
 """
 
 from __future__ import annotations

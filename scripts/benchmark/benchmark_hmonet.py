@@ -333,7 +333,7 @@ def main():
             "benchmark_before_data.parametric_geometry_3d"
         )
     dimensions = [2, 3] if args.dimension == "both" else [int(args.dimension[0])]
-    output = args.output_dir or ROOT / "outputs/benchmarks" / datetime.now().strftime(
+    output = args.output_dir or ROOT / "outputs/tests/benchmarks" / datetime.now().strftime(
         "hmonet_%Y%m%d_%H%M%S"
     )
     output.mkdir(parents=True, exist_ok=True)

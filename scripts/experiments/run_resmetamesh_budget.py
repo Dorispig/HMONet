@@ -155,7 +155,7 @@ def main(argv=None):
     parser.add_argument("--updates", nargs="+", type=int, default=DEFAULT_BUDGETS)
     parser.add_argument("--grids", nargs="+", type=int, default=(101, 201, 401))
     parser.add_argument("--values", nargs="+", type=float, default=(0.62, 0.65))
-    parser.add_argument("--output-root", type=Path, default=ROOT / "outputs/rm_budget")
+    parser.add_argument("--output-root", type=Path, default=ROOT / "outputs/tests/rm_budget")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--seed", type=int, default=20261030)
     parser.add_argument("--run-tag", default=datetime.now().strftime("%Y%m%d_%H%M%S"))

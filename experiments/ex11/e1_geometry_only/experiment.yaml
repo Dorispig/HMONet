@@ -1,0 +1,6 @@
+schema_version: 1
+experiment: e1_geometry_only
+variants:
+  - name: e1_geometry_only
+    value: geometry_only
+    overrides: [--projection-coefficient-mode, geometry_only]

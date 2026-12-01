@@ -121,6 +121,7 @@ _SUMMARY_METRICS = {
     "important": (
         "fixed_grid_best_mse",
         "fixed_grid_final_mse",
+        "interior_mse_vs_pde",
         "invalid_cell_fraction",
         "self_intersection__affected_cell_fraction",
         "flipping_cell__affected_cell_fraction",
@@ -565,6 +566,7 @@ def effective_training_identity(args, dataset: Path, variant: Variant, seed: int
         )
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest(), payload
     model_keys = {
+        "projection_coefficient_mode",
         "hmonet_mapping_mode",
         "residual_regularization_weight",
         "weight_head_mlp_enabled",
@@ -696,6 +698,7 @@ def effective_training_identity(args, dataset: Path, variant: Variant, seed: int
         "random_loss_fd_stencil_inside",
     }
     string_keys = {
+        "projection_coefficient_mode",
         "hmonet_mapping_mode",
         "coordinate_lift_mode",
         "jacobian_method",
@@ -2004,6 +2007,7 @@ def result_rows(manifest: dict, summary: dict, result_path: Path):
         ),
         "fixed_grid_final_mse": summary.get("final_dataset_mse"),
     }
+    common["interior_mse_vs_pde"] = result.get("interior_mse_vs_pde", {}).get(method)
     metrics = result.get("metrics", {}).get(method, {})
     for metric, statistics in metrics.items():
         if isinstance(statistics, dict):
@@ -2511,6 +2515,7 @@ def plot_metrics(rows: list[dict], output: Path):
     import matplotlib.pyplot as plt
 
     keys = [
+        "interior_mse_vs_pde",
         "fixed_grid_best_mse",
         "invalid_cell_fraction",
         "self_intersection__affected_cell_fraction",
