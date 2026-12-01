@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import csv
 import hashlib
 import json
@@ -11,11 +12,23 @@ import re
 import shlex
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.utils.gpu_queue import (
+    GpuQueueError,
+    GpuQueueInterrupted,
+    GpuTask,
+    parse_gpu_ids,
+    run_gpu_queue,
+)
+
 TRAIN_CONFIG = ROOT / "configs/3D/train.yaml"
 EVALUATE_CONFIG = ROOT / "configs/3D/evaluate.yaml"
 DEFAULT_DATASET = "run_e_ext_2_500_41_41_11"
@@ -72,12 +85,110 @@ def _row(root, shape, value, summary):
     }
 
 
+def _write_reports(home, rows, failures):
+    home.mkdir(parents=True, exist_ok=True)
+    if rows:
+        # Update the requested groups while keeping earlier seeds or variants.
+        output = home / "comparison.csv"
+        keys = ("seed", "variant", "grid", "value")
+        if output.exists():
+            with output.open(newline="", encoding="utf-8") as stream:
+                old = list(csv.DictReader(stream))
+            requested = {tuple(str(row[k]) for k in keys) for row in rows}
+            rows = [row for row in old if tuple(row[k] for k in keys) not in requested] + rows
+        with output.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f"Comparison: {output}", flush=True)
+    _write_json(home / "failures.json", failures)
+    if failures:
+        raise SystemExit(f"{len(failures)} failed records. See {home / 'failures.json'}.")
+
+
+def _run_queued(args, gpu_ids, home, selected):
+    log_root = (args.queue_log_root or ROOT / "experiments/ex13/queue_logs").resolve()
+    common = ["--dataset", args.dataset, "--device", "cuda:0", "--tag", args.tag]
+    if args.epochs is not None:
+        common += ["--epochs", str(args.epochs)]
+    phase = "train_evaluate"
+    if args.train_only:
+        phase = "training"
+        common.append("--train-only")
+    if args.evaluate_only:
+        phase = "evaluation"
+        common.append("--evaluate-only")
+    if not args.dry_run:
+        log_root.mkdir(parents=True, exist_ok=True)
+    scratch = nullcontext(log_root) if args.dry_run else TemporaryDirectory(dir=log_root)
+    with scratch as result_root:
+        tasks, results = [], []
+        for seed in args.seed:
+            for variant in selected:
+                result = Path(result_root) / f"{seed}_{variant}.json"
+                results.append(result)
+                tasks.append(GpuTask(
+                    name=f"ex13/{args.dataset}/{args.tag}/{seed}/{variant}",
+                    command=[
+                        sys.executable, "-m", "scripts.experiments.run_hard_boundary_3d",
+                        variant, *common, "--seed", str(seed), "--worker-result", str(result),
+                    ],
+                    log_relative_path=(
+                        Path(args.dataset) / args.tag / str(seed) / variant / f"{phase}.log"
+                    ),
+                    metadata={"dataset": args.dataset, "seed": seed, "variant": variant},
+                ))
+        interrupted = None
+        try:
+            records = run_gpu_queue(
+                tasks, gpu_ids, cwd=ROOT, log_root=log_root,
+                dry_run=args.dry_run, continue_on_error=True,
+                terminal_interval=args.queue_terminal_interval,
+            )
+        except GpuQueueError as error:
+            records = error.records
+        except GpuQueueInterrupted as error:
+            records = error.records
+            interrupted = error
+        if args.dry_run:
+            return records
+        rows, failures = [], []
+        for record in records:
+            metadata = record.get("metadata", {})
+            log = record.get("log")
+            result = results[record["index"]]
+            if result.is_file():
+                try:
+                    report = _json(result)
+                    rows.extend(report["rows"])
+                    failures.extend(report["failures"])
+                except (OSError, ValueError, KeyError) as error:
+                    failures.append({**metadata, "log": log, "error": str(error)})
+            elif record["status"] != "cancelled":
+                failures.append({
+                    **metadata, "log": log,
+                    "error": record.get("error", f"{record['task']}: {record['status']} without a report"),
+                })
+        if interrupted:
+            try:
+                _write_reports(home, rows, failures)
+            finally:
+                raise interrupted
+        _write_reports(home, rows, failures)
+        return records
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variants", nargs="*", metavar="VARIANT", help="baseline, e1, or all (default).")
     parser.add_argument("--dataset", default=DEFAULT_DATASET)
     parser.add_argument("--seed", "--seeds", nargs="+", type=int, default=[20261030])
-    parser.add_argument("--device", default="cuda:0")
+    device = parser.add_mutually_exclusive_group()
+    device.add_argument("--device", help="Run serially on a single device (default: cuda:0).")
+    device.add_argument("--gpus", nargs="+", help="Dynamic queue, for example --gpus 0 3 or --gpus 0,3.")
+    parser.add_argument("--queue-log-root", type=Path, help="Directory for GPU queue logs and summary.")
+    parser.add_argument("--queue-terminal-interval", type=int, default=500)
+    parser.add_argument("--worker-result", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--tag", default="v1")
     parser.add_argument("--epochs", type=int, help="Optional shared epoch cap for smoke tests.")
     parser.add_argument("--dry-run", action="store_true")
@@ -101,8 +212,17 @@ def main(argv=None):
     values = [float(value) for value in case["values"]]
     selected = VARIANTS if not args.variants or "all" in args.variants else args.variants
     selected = dict.fromkeys(selected)
-    train_hash = hashlib.sha256(TRAIN_CONFIG.read_bytes()).hexdigest()
     home = ROOT / "experiments/ex13/r" / args.dataset / args.tag
+    if args.queue_terminal_interval < 1:
+        parser.error("--queue-terminal-interval must be positive.")
+    if args.gpus:
+        try:
+            gpu_ids = parse_gpu_ids(args.gpus)
+        except ValueError as error:
+            parser.error(str(error))
+        return _run_queued(args, gpu_ids, home, selected)
+    args.device = args.device or "cuda:0"
+    train_hash = hashlib.sha256(TRAIN_CONFIG.read_bytes()).hexdigest()
     rows, failures = [], []
     for seed in args.seed:
         for variant in selected:
@@ -177,24 +297,14 @@ def main(argv=None):
                     rows.append(row)
     if args.dry_run:
         return
-    home.mkdir(parents=True, exist_ok=True)
-    if rows:
-        # Update the requested groups while keeping earlier seeds or variants.
-        output = home / "comparison.csv"
-        keys = ("seed", "variant", "grid", "value")
-        if output.exists():
-            with output.open(newline="", encoding="utf-8") as stream:
-                old = list(csv.DictReader(stream))
-            requested = {tuple(str(row[k]) for k in keys) for row in rows}
-            rows = [row for row in old if tuple(row[k] for k in keys) not in requested] + rows
-        with output.open("w", newline="", encoding="utf-8") as stream:
-            writer = csv.DictWriter(stream, fieldnames=FIELDS)
-            writer.writeheader()
-            writer.writerows(rows)
-        print(f"Comparison: {output}", flush=True)
-    _write_json(home / "failures.json", failures)
-    if failures:
-        raise SystemExit(f"{len(failures)} failed records. See {home / 'failures.json'}.")
+    if args.worker_result:
+        _write_json(args.worker_result, {"rows": rows, "failures": failures})
+        if failures:
+            for failure in failures:
+                print(failure["error"], flush=True)
+            raise SystemExit(1)
+        return
+    _write_reports(home, rows, failures)
 
 
 if __name__ == "__main__":

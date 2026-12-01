@@ -33,7 +33,7 @@ python scripts/experiments/run.py <suite> [baseline] <experiment|all> [options]
 - `--grids N...`：评估网格规模；
 - `--values V...`：评估参数；
 - `--tag TAG`：输出标签（仅限字母、数字、`.`、`_`、`-`；超出预留路径空间时仅提示警告）；
-- `--gpus 0 1 2 3`：动态多GPU任务队列；
+- `--gpus 0 1 2 3`：动态多 GPU 任务队列。三维 [ex13](ex13/README.md) 同样支持，也可用 `--gpus 3` 指定单卡；
 - `--dry-run`：查看所选变体的运行计划；
 - `--train-only`或`--evaluate-only`：只执行一个阶段；
 - `--force`：替换所选训练与评估；
