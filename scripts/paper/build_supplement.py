@@ -7,14 +7,15 @@ from pathlib import Path
 import re
 
 import numpy as np
+import yaml
 
 from build_3d_results import timings
-from summarize_3d_archive import ROOT, read_json
+from summarize_3d_archive import KEYS, RESULTS, ROOT, read_json
 
 DATA = ROOT / "paper/IEEE/supplement_data"
 FAMILIES = {
     2: ("air_t", "esa", "rse", "run", "vsc", "tri_p"),
-    3: ("cah_t", "swb_a", "run_e", "teb_b", "bad_a", "lad_a"),
+    3: KEYS[:6],
 }
 METHODS = {
     "TFI": "TFI",
@@ -134,8 +135,48 @@ def case_rows(spec):
     return rows
 
 
+
+def write_coverage_rows():
+    """Count valid, invalid, and failed 3-D cases across all nine families."""
+    configs = yaml.safe_load((ROOT / "configs/3D/evaluate.yaml").read_text(encoding="utf-8"))
+    lines = []
+    totals = np.zeros((len(METHODS), 3), dtype=int)
+    for family in KEYS:
+        dataset, = RESULTS.glob(f"{family}_ext_2_*")
+        spec = configs["cases"][dataset.name]
+        counts = np.zeros_like(totals)
+        for grid, value in product(spec["grid_shapes"], spec["values"]):
+            case = dataset / "x".join(map(str, grid)) / f"{value:g}"
+            for index, (method, subpath) in enumerate(METHODS.items()):
+                folder = case / subpath
+                if method in REPAIR:
+                    folder /= "direct"
+                quality = read_json(folder / "grid_quality/quality_summary.json")
+                if "invalid_cells" in quality:
+                    assert (folder / "mesh.npy").is_file(), folder
+                    category = int(quality["invalid_cells"]["count"] > 0)
+                else:
+                    failure = read_json(folder / "adaptation_failure.json")
+                    if failure.get("stage") != "adaptation":
+                        raise FileNotFoundError(f"Missing quality data or adaptation record: {folder}")
+                    category = 2
+                counts[index, category] += 1
+        assert np.all(counts.sum(axis=1) == 4)
+        totals += counts
+        label = family.replace("_", r"\_")
+        cells = ["/".join(map(str, row)) for row in counts]
+        lines.append(" & ".join([label, *cells]) + r"\\")
+    lines += [r"\midrule", " & ".join(
+        ["Total", *["/".join(map(str, row)) for row in totals]]
+    ) + r"\\", r"\bottomrule"]
+    for edition in ("IEEE", "ELSEVIER"):
+        target = ROOT / "paper" / edition / "tables/coverage_3d_rows.tex"
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main():
     DATA.mkdir(exist_ok=True)
+    write_coverage_rows()
     manifest = []
     archived_3d = read_rows(ARCHIVE)
     for dimension, count in ((2,48),(3,24)):

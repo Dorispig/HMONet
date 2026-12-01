@@ -1,6 +1,7 @@
 """Build the 3-D manuscript statistics, quality table and figure from saved meshes."""
 import csv
 import json
+from decimal import Decimal
 
 import matplotlib
 matplotlib.use("Agg")
@@ -50,11 +51,40 @@ def csv_out(name, rows):
         writer.writerows(rows)
 
 
+def format_quality(value):
+    """Print at least three decimal places and four significant digits."""
+    places = max(3, 3 - Decimal(str(abs(value))).adjusted()) if value else 3
+    return f"{value:.{places}f}"
+
+
+def winner_index(values, methods, *, higher_better=False):
+    """Rank unrounded values and resolve exact ties deterministically."""
+    priority = ("PDE", "TFI", "HMONet", "MeshONet", "PI-MeshONet", "ResMetaMesh")
+    return min(range(len(values)), key=lambda i: (
+        -values[i] if higher_better else values[i], priority.index(methods[i])
+    ))
+
+
+def format_shape_rows(methods, rows, higher_better):
+    """Format paired statistics and mark one winner per statistic."""
+    winners = []
+    valid = [i for i, row in enumerate(rows) if row is not None]
+    for index, higher in enumerate(higher_better):
+        selected = [rows[i][index] for i in valid]
+        winner = winner_index(selected, [methods[i] for i in valid], higher_better=higher)
+        winners.append(valid[winner])
+    return [
+        [r"\textbf{" + format_quality(value) + "}" if winners[j] == i else format_quality(value)
+         for j, value in enumerate(row)] if row is not None else None
+        for i, row in enumerate(rows)
+    ]
+
+
 def main():
     archive = read_json(REPORT / "3d_audit.json")
     records, sensitivity, tex, selected_cases, supplemental = [], [], [], [], []
     target_grid = "81x81x11"
-    for dataset, sizes in archive.items():
+    for dataset, sizes in sorted(archive.items(), key=lambda item: KEYS.index(item[0].split("_ext_", 1)[0])):
         family = dataset.split("_ext_",1)[0]
         if family not in KEYS[:6]:
             for grid, values in sizes.items():
@@ -74,6 +104,7 @@ def main():
                       if m["HMONet"]["quality"]["invalid_cells"]["count"] == 0]
         selected_value = max(candidates, key=float)
         family_index = KEYS.index(family)
+        case_table_rows = []
         figure = ROOT / "paper/IEEE/figures" / f"fig{8+family_index:02d}_{family}_six_methods.png"
         selected_shape = tuple(map(int, target_grid.split("x")))
         case_figure(RESULTS / dataset / target_grid / selected_value, selected_shape,
@@ -106,15 +137,16 @@ def main():
                         metrics = ((key, end) for key,end in zip(
                             ("max_angle","min_angle","skewness","edge_aspect_ratio"),
                             ("maximum","minimum","maximum","maximum")))
-                        quality = [fmt(r["aspect_max"] if k == "edge_aspect_ratio" else q[k][end])+"/"+fmt(q[k]["mean"]) for k,end in metrics]
-                        quality.append(fmt(q["minimum_scaled_jacobian"]["minimum"]))
-                        if invalid:
-                            quality = ["-"]*len(quality)
+                        quality = [
+                            value for k, end in metrics for value in
+                            (r["aspect_max"] if k == "edge_aspect_ratio" else q[k][end], q[k]["mean"])
+                        ] + [q["minimum_scaled_jacobian"]["minimum"]]
                         label = r"\multirow{6}{*}{3D-" + str(KEYS.index(family)+1) + "}" if not index else ""
                         invalid_percent = fmt(100 * q["invalid_cells"]["fraction"]) + r"\%"
-                        tex.append(" & ".join([label,name,invalid_percent,*quality,sci(err.mean())+"/"+sci(err.max()),fmt(net+repair)])+r"\\")
-                        if index == len(METHODS)-1:
-                            tex.append(r"\midrule")
+                        case_table_rows.append(
+                            (label, name, invalid_percent, quality if not invalid else None,
+                             sci(err.mean()) + "/" + sci(err.max()), fmt(net + repair))
+                        )
                     if name not in ("TFI","PDE"):
                         for stage in ("raw","direct","idw") if method in REPAIR else ("raw",):
                             mesh_dir = path.parent/stage if method in REPAIR else path
@@ -125,6 +157,17 @@ def main():
                                                     max_error=float(e.max()),invalid=v["invalid_cells"]["count"]>0,
                                                     min_sj=v["minimum_scaled_jacobian"]["minimum"],
                                                     max_angle=v["max_angle"]["maximum"],grid_time=a,repair_time=b,total=a+b))
+        fields = format_shape_rows(
+            [row[1] for row in case_table_rows], [row[3] for row in case_table_rows],
+            (False, False, True, True, False, False, False, False, True),
+        )
+        for (label, method, invalid, _, error, seconds), values in zip(case_table_rows, fields):
+            shape = (
+                ["/".join(values[i:i + 2]) for i in range(0, 8, 2)] + [values[-1]]
+                if values else ["-"] * 5
+            )
+            tex.append(" & ".join([label, method, invalid, *shape, error, seconds]) + r"\\")
+        tex.append(r"\midrule")
     assert len(records)==144
     assert len(sensitivity)==192
     (ROOT/"paper/IEEE/tables/quality_3d_rows.tex").write_text("\n".join(tex[:-1]+[r"\bottomrule"])+"\n")

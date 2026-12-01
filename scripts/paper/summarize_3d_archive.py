@@ -16,12 +16,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "outputs/results/3D"
-KEYS = ("cah_t", "swb_a", "run_e", "teb_b", "bad_a", "lad_a", "srt_r", "sad_c", "tbp_a")
+KEYS = ("cah_t", "swb_a", "run_e", "teb_b", "srt_r", "lad_a", "bad_a", "sad_c", "tbp_a")
 TITLES = ("Airfoil extrusion", "Contracting block", "Rounded U-notch extrusion",
-          "Tapered elliptic bore", "Bent annular duct", "Lobed annular duct",
-          "Square-to-round duct", "Variable-section S-duct", "Twisted blade passage")
-VIEWS = ((42, -57), (31, -55), (33, -57), (43, -52), (33, -60),
-         (40, -57), (29, -52), (32, -57), (32, -58))
+          "Tapered elliptic bore", "Square-to-round duct", "Lobed annular duct",
+          "Bent annular duct", "Variable-section S-duct", "Twisted blade passage")
+VIEWS = ((42, -57), (31, -55), (33, -57), (43, -52), (29, -52),
+         (40, -57), (33, -60), (32, -57), (32, -58))
 METHODS = {
     "TFI": "TFI", "PDE-Winslow": "PDE", "MeshONet": "MeshONet/direct",
     "PI-MeshONet": "PI-MeshONet/direct", "ResMetaMesh": "ResMetaMesh/raw", "HMONet": "HMONet/CCAP/raw",

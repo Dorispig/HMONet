@@ -10,8 +10,8 @@ METHODS = {
     "PDE": "PDE",
     "M": "MeshONet/direct",
     "PI": "PI-MeshONet/direct",
-    "H": "HMONet/CCAP/raw",
     "RM": "ResMetaMesh/raw",
+    "H": "HMONet/CCAP/raw",
 }
 CROSSING = {"self_intersection", "intersection_with_another_cell"}
 FAMILIES = {
@@ -49,7 +49,7 @@ def main():
                     records.append((key, value, n, method, intersection, concave, other, total))
                     cells.append(f"{intersection:,}/{concave:,}/{other:,}" if total else "0")
                 label = name if (value, n) == (values[0], 101) else ""
-                latex.append(" & ".join([label, display_value, str(n), *cells]) + row_end)
+                latex.append(" & ".join([label, display_value, str(n - 1), *cells]) + row_end)
         latex.append(r"\midrule")
     args.tex.parent.mkdir(parents=True, exist_ok=True)
     args.tex.write_text("\n".join([*latex[:-1], r"\bottomrule"]) + "\n", encoding="utf-8")

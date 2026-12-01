@@ -1,4 +1,4 @@
-"""Compact command-line entry point for 2-D experiment suites.
+"""Compact entry point for 2-D experiment suites and the 3-D ex13 suite.
 
 Examples::
 
@@ -116,7 +116,12 @@ def command_from_args(args):
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments and arguments[0] == "ex13":
+        from scripts.experiments import run_hard_boundary_3d
+
+        return run_hard_boundary_3d.main(arguments[1:])
+    args = build_parser().parse_args(arguments)
     return run_ablations_2d.main(command_from_args(args))
 
 

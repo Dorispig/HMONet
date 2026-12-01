@@ -26,6 +26,7 @@ FIELDS = {"sine_product": "Field 1", "exponential_sine": "Field 2"}
 PROTOCOLS = ["exact_boundary_control", "raw"]
 ERR = ["relative_l2_error", "relative_h1_seminorm_error"]
 GRIDS = [101, 201, 401]
+CELL_COUNTS = [n - 1 for n in GRIDS]
 COLORS = ["#78818C", "#172D49", "#BB5B24", "#7D5486", "#137785", "#9B8740"]
 KEY = ["dataset", "parameter_value", "nodes", "manufactured_solution"]
 
@@ -92,7 +93,7 @@ def plot_success(rows, output):
     save(fig, output, "solver_success")
 
 
-def plot_convergence(rows, output, protocol, cases):
+def plot_convergence(rows, output, protocol, cases, *, methods=METHODS):
     fig, axes = plt.subplots(len(cases), 4, figsize=(12.6, 2.35 * len(cases) + .4),
                              layout="constrained", squeeze=False)
     subset = rows.loc[rows.protocol == protocol]
@@ -102,6 +103,8 @@ def plot_convergence(rows, output, protocol, cases):
             for kx, (metric, title) in enumerate(zip(ERR, [r"Relative $L_2$", r"Relative $H^1$ seminorm"])):
                 ax = axes[ix, jx * 2 + kx]
                 for method, name, color, marker in zip(METHODS, NAMES, COLORS, ["v", "s", "D", "^", "o", "X"]):
+                    if method not in methods:
+                        continue
                     series = panel.loc[panel.method == method]
                     extremes = [(values[-1], "-")]
                     if len(values) > 1:
@@ -109,18 +112,18 @@ def plot_convergence(rows, output, protocol, cases):
                     for value, style in extremes:
                         y = series.loc[series.parameter_value == value].set_index("nodes")[metric].reindex(GRIDS)
                         if not y.isna().all():
-                            ax.plot(GRIDS, y, style, marker=marker, color=color, ms=3.5, lw=1.2,
+                            ax.plot(CELL_COUNTS, y, style, marker=marker, color=color, ms=3.5, lw=1.2,
                                     label=name if value == values[1] else None)
                 errors = panel.loc[panel.success, metric]
                 if errors.empty:
                     ax.text(.5, .5, "No successful solves", transform=ax.transAxes, ha="center")
                 else:
                     anchor = errors.max() * 1.24
-                    ax.plot(GRIDS, anchor * (100 / (np.array(GRIDS) - 1)) ** (2 - kx), ":",
+                    ax.plot(CELL_COUNTS, anchor * (100 / (np.array(GRIDS) - 1)) ** (2 - kx), ":",
                             color="#41464d", lw=1.1, label="Q1 reference")
-                ax.set(xscale="log", yscale="log", xlabel="Nodes per direction",
+                ax.set(xscale="log", yscale="log", xlabel="Cells per direction",
                        title=f"{geometry}, {FIELDS[field]} | {title}")
-                ax.set_xticks(GRIDS, [str(n) for n in GRIDS])
+                ax.set_xticks(CELL_COUNTS, [str(n) for n in CELL_COUNTS])
                 ax.xaxis.set_minor_locator(NullLocator())
                 ax.grid(axis="y", alpha=.21)
     handles = {}
@@ -140,10 +143,10 @@ def plot_timing(rows, output):
         for method, name, color in zip(METHODS, NAMES, COLORS):
             median = subset.loc[subset.method == method].groupby("nodes").fem_seconds.median().reindex(GRIDS)
             if median.notna().any():
-                ax.plot(GRIDS, median, marker="o", color=color, lw=1.25, label=name)
+                ax.plot(CELL_COUNTS, median, marker="o", color=color, lw=1.25, label=name)
         ax.set(xscale="log", yscale="log", title=["Common boundary", "Raw meshes"][i],
-               xlabel="Nodes per direction")
-        ax.set_xticks(GRIDS, [str(n) for n in GRIDS])
+               xlabel="Cells per direction")
+        ax.set_xticks(CELL_COUNTS, [str(n) for n in CELL_COUNTS])
         ax.xaxis.set_minor_locator(NullLocator())
         ax.grid(axis="y", alpha=.23)
     axes[0].set_ylabel("Median assembly + solve (s)")
@@ -213,7 +216,7 @@ def plot_fields(sources, rows, output, cases):
                     cax.set_axis_off()
                 else:
                     fig.colorbar(im, cax=cax)
-        fig.suptitle(f"{geometry}, parameter {value:g} | 201 x 201 nodes | common boundary", fontsize=12)
+        fig.suptitle(f"{geometry}, parameter {value:g} | 200 x 200 cells | common boundary", fontsize=12)
         slug = {"Airfoil": "airfoil", "U-notch": "u_notch"}.get(geometry, dataset.split("_ext_")[0])
         name = "fig15_u_notch_fields" if slug == "u_notch" else f"{slug}_fields"
         save(fig, output, name)
@@ -261,8 +264,10 @@ def main():
     export_tables(rows, args.output)
     plot_fields(sources, rows, args.output, cases)
     plot_success(rows, args.output)
-    for protocol in PROTOCOLS:
-        plot_convergence(rows, args.output, protocol, cases)
+    manuscript_cases = [case for case in cases if case[0] in ("Airfoil", "U-notch")]
+    plot_convergence(rows, args.output, PROTOCOLS[0], manuscript_cases,
+                     methods=("TFI", "PDE_Winslow", "HMONet"))
+    plot_convergence(rows, args.output, PROTOCOLS[1], cases)
     plot_timing(rows, args.output)
 
 

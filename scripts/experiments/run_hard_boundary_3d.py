@@ -1,0 +1,201 @@
+"""Compare two exact boundary constructions on the same 3-D HMONet protocol."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+
+import numpy as np
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+TRAIN_CONFIG = ROOT / "configs/3D/train.yaml"
+EVALUATE_CONFIG = ROOT / "configs/3D/evaluate.yaml"
+DEFAULT_DATASET = "run_e_ext_2_500_41_41_11"
+VARIANTS = {"baseline": "CCAP", "e1": "coons_residual"}
+FIELDS = (
+    "dataset", "seed", "grid", "value", "variant", "mapping", "status",
+    "interior_mse_vs_pde", "invalid_cells", "invalid_fraction", "pde_invalid_cells",
+    "minimum_scaled_jacobian", "raw_boundary_max_error",
+    "generation_seconds", "training_seconds", "best_epoch", "checkpoint", "error",
+)
+
+
+def _json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
+def _run(command, *, dry_run):
+    print(shlex.join(map(str, command)), flush=True)
+    if not dry_run:
+        subprocess.run(command, cwd=ROOT, check=True)
+
+
+def _row(root, shape, value, summary):
+    leaf = root / "eval" / shape / f"{value:g}"
+    record = _json(leaf / "results.json")
+    if not {"PDE_Winslow", "HMONet"} <= record["metrics"].keys():
+        raise ValueError("Missing HMONet or Winslow volume quality.")
+    volume = record["metrics"]["HMONet"]
+    with np.load(leaf / "generated_meshes.npz") as bundle:
+        nx, ny, nz = map(int, shape.split("x"))
+        # The evaluator writes x-fastest flattened coordinates.
+        reference = bundle["PDE_Winslow"].reshape(nz, ny, nx, 3).astype(np.float64)
+        prediction = bundle["HMONet"].reshape(nz, ny, nx, 3).astype(np.float64)
+        mse = np.square(prediction[1:-1, 1:-1, 1:-1] - reference[1:-1, 1:-1, 1:-1]).mean()
+    if not np.isfinite(mse):
+        raise ValueError("Non-finite interior MSE.")
+    invalid = volume["invalid_cells"]
+    return {
+        "status": "invalid_mesh" if invalid["count"] else "valid",
+        "interior_mse_vs_pde": float(mse),
+        "invalid_cells": invalid["count"],
+        "invalid_fraction": invalid["fraction"],
+        "pde_invalid_cells": record["metrics"]["PDE_Winslow"]["invalid_cells"]["count"],
+        "minimum_scaled_jacobian": volume["minimum_scaled_jacobian"]["minimum"],
+        "raw_boundary_max_error": record["raw_metrics"]["HMONet"]["boundary_max_error"],
+        "generation_seconds": record["timings"]["HMONet"]["total_model_seconds"],
+        "training_seconds": summary["training_time_seconds"],
+        "best_epoch": summary["best_epoch"],
+        "checkpoint": str(root / "checkpoints/best.pt"),
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("variants", nargs="*", metavar="VARIANT", help="baseline, e1, or all (default).")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET)
+    parser.add_argument("--seed", "--seeds", nargs="+", type=int, default=[20261030])
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--tag", default="v1")
+    parser.add_argument("--epochs", type=int, help="Optional shared epoch cap for smoke tests.")
+    parser.add_argument("--dry-run", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--train-only", action="store_true")
+    mode.add_argument("--evaluate-only", action="store_true")
+    args = parser.parse_args(argv)
+    if set(args.variants) - {*VARIANTS, "all"}:
+        parser.error("Variants must be baseline, e1, or all.")
+    cases = yaml.safe_load(EVALUATE_CONFIG.read_text(encoding="utf-8"))["cases"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", args.tag):
+        parser.error("--tag may contain letters, digits, underscores and hyphens.")
+    if args.dataset not in cases or "_ext_2_" not in args.dataset:
+        parser.error("--dataset must be a formal version-2 extrapolation case.")
+    if args.epochs is not None and args.epochs < 1:
+        parser.error("--epochs must be positive.")
+    if len(set(args.seed)) != len(args.seed) or any(seed < 0 for seed in args.seed):
+        parser.error("--seed requires distinct nonnegative integers.")
+    case = cases[args.dataset]
+    shapes = ["x".join(map(str, grid)) for grid in case["grid_shapes"]]
+    values = [float(value) for value in case["values"]]
+    selected = VARIANTS if not args.variants or "all" in args.variants else args.variants
+    selected = dict.fromkeys(selected)
+    train_hash = hashlib.sha256(TRAIN_CONFIG.read_bytes()).hexdigest()
+    home = ROOT / "experiments/ex13/r" / args.dataset / args.tag
+    rows, failures = [], []
+    for seed in args.seed:
+        for variant in selected:
+            mapping = VARIANTS[variant]
+            root = home / str(seed) / variant
+            request = {
+                "dataset": args.dataset, "seed": seed, "mapping": mapping,
+                "epochs": args.epochs, "formal_train_config_sha256": train_hash,
+            }
+            marker = root / "training_protocol.json"
+            checkpoint = root / "checkpoints/best.pt"
+            train = [
+                sys.executable, "scripts/train/train_3d.py", "--config", str(TRAIN_CONFIG),
+                "--dataset", args.dataset, "--model", "hmonet", "--device", args.device,
+                "--seed", str(seed), "--flat-run-root", str(root),
+                "--hmonet-mapping-mode", mapping,
+            ]
+            if args.epochs is not None:
+                train += ["--epochs", str(args.epochs)]
+            evaluate = [
+                sys.executable, "scripts/evaluate/evaluate_3d.py", "--config", str(EVALUATE_CONFIG),
+                "--case", args.dataset, "--methods", "pde,hmonet", "--grids", *shapes,
+                "--values", *[f"{value:g}" for value in values],
+                "--hmonet-checkpoint", str(checkpoint), "--hmonet-mapping-mode", mapping,
+                "--hmonet-boundary-projection", "none", "--device", args.device,
+                "--output-root", str(root / "eval"), "--output-layout", "case_root",
+                "--no-compact-outputs", "--volume-evaluation", "--middle-sections", "z_mid",
+            ]
+            if args.dry_run:
+                if not args.evaluate_only:
+                    _run(train, dry_run=True)
+                if not args.train_only:
+                    _run(evaluate, dry_run=True)
+                continue
+            base = {"dataset": args.dataset, "seed": seed, "variant": variant, "mapping": mapping}
+            try:
+                if marker.exists():
+                    if _json(marker) != request or not checkpoint.is_file():
+                        raise ValueError(f"Incompatible or missing checkpoint in {root}; use another tag.")
+                    print(f"Reusing {checkpoint}", flush=True)
+                elif args.evaluate_only or root.exists():
+                    raise ValueError(f"No completed matching training in {root}; check the tag and epoch cap.")
+                else:
+                    _run(train, dry_run=False)
+                    if not checkpoint.is_file():
+                        raise FileNotFoundError(checkpoint)
+                    _write_json(marker, request)
+                summary = _json(root / "training/training_summary.json")
+                if not args.train_only:
+                    try:
+                        _run(evaluate, dry_run=False)
+                    except subprocess.CalledProcessError as error:
+                        eval_error = f"Evaluator exited with status {error.returncode}"
+                        failures.append({**base, "error": eval_error})
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                failures.append({**base, "error": str(error)})
+                if not args.train_only:
+                    rows.extend({**base, "grid": shape, "value": value,
+                                 "status": "failed", "error": str(error)}
+                                for shape in shapes for value in values)
+                continue
+            if args.train_only:
+                continue
+            for shape in shapes:
+                for value in values:
+                    row = {**base, "grid": shape, "value": value}
+                    try:
+                        row.update(_row(root, shape, value, summary))
+                    except (OSError, ValueError, KeyError) as error:
+                        row.update(status="failed", error=str(error))
+                        failures.append(row)
+                    rows.append(row)
+    if args.dry_run:
+        return
+    home.mkdir(parents=True, exist_ok=True)
+    if rows:
+        # Update the requested groups while keeping earlier seeds or variants.
+        output = home / "comparison.csv"
+        keys = ("seed", "variant", "grid", "value")
+        if output.exists():
+            with output.open(newline="", encoding="utf-8") as stream:
+                old = list(csv.DictReader(stream))
+            requested = {tuple(str(row[k]) for k in keys) for row in rows}
+            rows = [row for row in old if tuple(row[k] for k in keys) not in requested] + rows
+        with output.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f"Comparison: {output}", flush=True)
+    _write_json(home / "failures.json", failures)
+    if failures:
+        raise SystemExit(f"{len(failures)} failed records. See {home / 'failures.json'}.")
+
+
+if __name__ == "__main__":
+    main()
