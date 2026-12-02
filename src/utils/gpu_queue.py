@@ -133,6 +133,7 @@ def run_gpu_queue(
     dry_run: bool = False,
     validate_devices: bool = True,
     terminal_interval: int = 500,
+    summary_name: str = "queue_summary.json",
 ):
     """Run a dynamic FIFO queue with one long-lived worker per selected GPU.
 
@@ -154,7 +155,7 @@ def run_gpu_queue(
         validate_gpu_ids(gpu_ids)
     cwd = Path(cwd).resolve()
     log_root = Path(log_root).resolve()
-    summary_path = log_root / "queue_summary.json"
+    summary_path = log_root / summary_name
 
     task_log_paths = [
         _task_log_path(log_root, index, task)

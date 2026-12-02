@@ -31,6 +31,7 @@ from src.utils.run_status import ablation_process_status, print_completion_summa
 
 
 ALL_ABLATIONS = run_ablation_2d.ABLATIONS
+DATASET_FIRST_SUITES = {"ex11", "ex12"}
 
 
 def _natural_experiment_key(path: Path):
@@ -308,43 +309,60 @@ def _task_name(ablation: str, dataset: str, variant, seed: int) -> str:
     return f"{ablation}__{dataset}__{variant.name}__seed_{int(seed)}"
 
 
+def _dataset_scopes(args, config):
+    datasets = args.dataset or config.get("datasets", [])
+    if args.experiment_set not in DATASET_FIRST_SUITES or len(datasets) < 2:
+        return [args]
+    scopes = []
+    for dataset in datasets:
+        scope = copy.copy(args)
+        scope.dataset = [str(dataset)]
+        scopes.append(scope)
+    return scopes
+
+
 def _expected_serial_tasks(args, selected, config, experiment_records):
     """Return one status record per requested dataset/variant/seed process."""
-    by_ablation = {record["ablation"]: record for record in experiment_records}
+    by_ablation = {
+        (record.get("dataset"), record["ablation"]): record
+        for record in experiment_records
+    }
     datasets = args.dataset or config.get("datasets", [])
     seeds = args.seeds or config.get("seeds", [])
     tasks = []
-    for ablation in selected:
-        outer = by_ablation.get(ablation, {})
-        # A baseline-compatibility error is raised only after this experiment's
-        # runnable tasks finished.  Preserve their individual completion state
-        # instead of labelling every task as failed.
+    serial_jobs = (
+        (dataset, ablation)
+        for scope in _dataset_scopes(args, config)
+        for ablation in selected
+        for dataset in (scope.dataset or datasets)
+    )
+    for dataset, ablation in serial_jobs:
+        outer = by_ablation.get(
+            (str(dataset), ablation), by_ablation.get((None, ablation), {})
+        )
+        # A baseline-compatibility error is raised after the runnable work.
         completed_despite_report_error = bool(outer.get("tasks_completed"))
         status = (
             "dry_run"
             if args.dry_run
-            else (
-                "completed"
-                if completed_despite_report_error
-                else outer.get("status", "not-run")
-            )
+            else "completed" if completed_despite_report_error
+            else outer.get("status", "not-run")
         )
-        for dataset in datasets:
-            label = run_ablation_2d.dataset_name(
-                run_ablation_2d.resolve_dataset(str(dataset))
-            )
-            for variant in _configured_variants(args, ablation):
-                for seed in seeds:
-                    record = {
-                        "task": _task_name(ablation, label, variant, int(seed)),
-                        "status": status,
-                        "metadata": _ablation_task_metadata(
-                            args, ablation, label, variant, int(seed)
-                        ),
-                    }
-                    if outer.get("error") and not completed_despite_report_error:
-                        record["error"] = outer["error"]
-                    tasks.append(record)
+        label = run_ablation_2d.dataset_name(
+            run_ablation_2d.resolve_dataset(str(dataset))
+        )
+        for variant in _configured_variants(args, ablation):
+            for seed in seeds:
+                record = {
+                    "task": _task_name(ablation, label, variant, int(seed)),
+                    "status": status,
+                    "metadata": _ablation_task_metadata(
+                        args, ablation, label, variant, int(seed)
+                    ),
+                }
+                if outer.get("error") and not completed_despite_report_error:
+                    record["error"] = outer["error"]
+                tasks.append(record)
     return tasks
 
 
@@ -356,16 +374,8 @@ def _attach_and_print_completion_summary(summary, task_records, *, title):
     return summary
 
 
-def _run_dynamic_gpu_queue(args, selected):
+def _build_gpu_tasks(args, selected, datasets, seeds):
     """Expand every experiment/dataset/seed/variant into one GPU task."""
-    if args.device:
-        raise ValueError("Use either --device for serial execution or --gpus for the queue")
-    gpu_ids = parse_gpu_ids(args.gpus)
-    config = yaml.safe_load(args.config.read_text(encoding="utf-8")) or {}
-    datasets = args.dataset or config.get("datasets", [])
-    seeds = args.seeds or config.get("seeds", [])
-    if not datasets or not seeds:
-        raise ValueError("The GPU queue requires at least one dataset and one seed")
     tasks = []
     phase_log_name = (
         "training.log"
@@ -416,36 +426,78 @@ def _run_dynamic_gpu_queue(args, selected):
                             metadata=metadata,
                         )
                     )
-    log_root = args.queue_log_root or (
-        args.experiment_root / "queue_logs"
-    )
-    try:
-        records = run_gpu_queue(
-            tasks,
-            gpu_ids,
-            cwd=ROOT,
-            log_root=log_root,
-            continue_on_error=args.continue_on_error,
-            dry_run=args.dry_run,
-            terminal_interval=args.queue_terminal_interval,
+    return tasks
+
+
+def _run_dynamic_gpu_queue(args, selected):
+    if args.device:
+        raise ValueError("Use either --device for serial execution or --gpus for the queue")
+    gpu_ids = parse_gpu_ids(args.gpus)
+    config = run_ablation_2d._load_yaml_mapping(args.config)
+    datasets = args.dataset or config.get("datasets", [])
+    seeds = args.seeds or config.get("seeds", [])
+    if not datasets or not seeds:
+        raise ValueError("The GPU queue requires at least one dataset and one seed")
+    scopes = _dataset_scopes(args, config)
+    dataset_first = len(scopes) > 1
+    log_root = args.queue_log_root or args.experiment_root / "queue_logs"
+    records = []
+    finalize_records = []
+    finalization_errors = []
+    queue_error = None
+    for scope in scopes:
+        tasks = _build_gpu_tasks(scope, selected, scope.dataset or datasets, seeds)
+        dataset = tasks[0].metadata["dataset"] if dataset_first else None
+        if dataset is not None:
+            print(f"\n=== Dataset: {dataset} ===", flush=True)
+        summary_name = f"{dataset}/queue_summary.json" if dataset else "queue_summary.json"
+        try:
+            scoped_records = run_gpu_queue(
+                tasks,
+                gpu_ids,
+                cwd=ROOT,
+                log_root=log_root,
+                continue_on_error=args.continue_on_error,
+                dry_run=args.dry_run,
+                terminal_interval=args.queue_terminal_interval,
+                summary_name=summary_name,
+            )
+        except (GpuQueueError, GpuQueueInterrupted) as error:
+            queue_error = error
+            scoped_records = error.records
+        index_offset = len(records)
+        records.extend(
+            {**record, "index": index_offset + record["index"]}
+            for record in scoped_records
         )
-    except (GpuQueueError, GpuQueueInterrupted) as error:
-        records = error.records
-        summary = {
-            "run_tag": args.run_tag,
-            "selected_ablations": selected,
-            "status": "interrupted" if isinstance(error, GpuQueueInterrupted) else "failed",
-            "gpu_ids": gpu_ids,
-            "tasks": records,
-            "queue_error": str(error),
-            "finalization": [],
-        }
-        _attach_and_print_completion_summary(
-            summary, records, title="Ablation GPU queue completion summary"
-        )
-        _write_batch_summary(args, summary)
-        raise
-    if args.dry_run:
+        if queue_error is not None:
+            break
+        if args.dry_run or any(record["status"] == "failed" for record in scoped_records):
+            continue
+
+        # Workers defer reporting. Reuse their outputs to publish this dataset
+        # before submitting the next dataset to the GPUs.
+        try:
+            for ablation in selected:
+                finalize_args = copy.copy(scope)
+                finalize_args.force = False
+                finalize_args.device = "cuda:0"
+                finalize_args.gpus = None
+                command = _forward_common_arguments(finalize_args, ablation)
+                print(f"\n=== Finalizing ablation: {ablation} ===", flush=True)
+                completed = run_ablation_2d.main(command)
+                finalize_records.append(
+                    {"ablation": ablation, "dataset": dataset, "run_count": len(completed)}
+                )
+        except Exception as error:
+            finalization_errors.append(
+                {"dataset": dataset, "error": repr(error), "traceback": traceback.format_exc()}
+            )
+            if not args.continue_on_error:
+                break
+
+    failed = any(record["status"] == "failed" for record in records)
+    if args.dry_run and queue_error is None:
         summary = {
             "run_tag": args.run_tag,
             "selected_ablations": selected,
@@ -455,53 +507,32 @@ def _run_dynamic_gpu_queue(args, selected):
         return _attach_and_print_completion_summary(
             summary, records, title="Ablation GPU queue dry-run summary"
         )
-
-    failed = [record for record in records if record["status"] == "failed"]
-    # A deferred worker deliberately avoids shared aggregation and baseline
-    # validation. Re-enter each experiment once after the queue drains; every
-    # completed training/evaluation is fingerprint-reused, then summaries are
-    # written without concurrent file races.
-    finalize_records = []
-    finalization_error = None
-    if not failed:
-        try:
-            for ablation in selected:
-                finalize_args = copy.copy(args)
-                finalize_args.force = False
-                finalize_args.dry_run = False
-                finalize_args.device = "cuda:0"
-                finalize_args.gpus = None
-                command = _forward_common_arguments(finalize_args, ablation)
-                print(f"\n=== Finalizing ablation: {ablation} ===", flush=True)
-                completed = run_ablation_2d.main(command)
-                finalize_records.append(
-                    {"ablation": ablation, "run_count": len(completed)}
-                )
-        except Exception as error:
-            finalization_error = {
-                "error": repr(error),
-                "traceback": traceback.format_exc(),
-            }
     summary = {
         "run_tag": args.run_tag,
         "selected_ablations": selected,
         "status": (
-            "completed_with_failures"
-            if failed
-            else "failed_finalization" if finalization_error else "completed"
+            "interrupted" if isinstance(queue_error, GpuQueueInterrupted)
+            else "failed" if queue_error
+            else "completed_with_failures" if failed
+            else "failed_finalization" if finalization_errors
+            else "completed"
         ),
         "gpu_ids": gpu_ids,
         "tasks": records,
         "finalization": finalize_records,
     }
-    if finalization_error:
-        summary["finalization_error"] = finalization_error
+    if queue_error is not None:
+        summary["queue_error"] = str(queue_error)
+    if finalization_errors:
+        summary["finalization_errors"] = finalization_errors
     _attach_and_print_completion_summary(
         summary, records, title="Ablation GPU queue completion summary"
     )
     _write_batch_summary(args, summary)
-    if finalization_error:
-        raise RuntimeError(finalization_error["error"])
+    if queue_error is not None:
+        raise queue_error
+    if finalization_errors:
+        raise RuntimeError("; ".join(item["error"] for item in finalization_errors))
     return summary
 
 
@@ -569,57 +600,64 @@ def main(argv=None):
     records = []
     failures = []
     baseline_compatibility_failures = []
-    for ablation in selected:
-        command = _forward_common_arguments(args, ablation)
-        print(f"\n=== Running ablation: {ablation} ===", flush=True)
-        begin = time.perf_counter()
-        try:
-            completed = run_ablation_2d.main(command)
-            records.append(
-                {
+    scopes = _dataset_scopes(args, config)
+    for scope in scopes:
+        dataset = scope.dataset[0] if len(scopes) > 1 else None
+        if dataset is not None:
+            print(f"\n=== Dataset: {dataset} ===", flush=True)
+        for ablation in selected:
+            command = _forward_common_arguments(scope, ablation)
+            print(f"\n=== Running ablation: {ablation} ===", flush=True)
+            begin = time.perf_counter()
+            try:
+                completed = run_ablation_2d.main(command)
+                records.append(
+                    {
+                        "ablation": ablation,
+                        "dataset": dataset,
+                        "status": "completed",
+                        "run_count": len(completed),
+                        "elapsed_seconds": time.perf_counter() - begin,
+                        "arguments": command,
+                    }
+                )
+            except Exception as error:
+                failure = {
                     "ablation": ablation,
-                    "status": "completed",
-                    "run_count": len(completed),
+                    "dataset": dataset,
+                    "status": "failed",
+                    "error": repr(error),
+                    "traceback": traceback.format_exc(),
                     "elapsed_seconds": time.perf_counter() - begin,
                     "arguments": command,
                 }
-            )
-        except Exception as error:
-            failure = {
-                "ablation": ablation,
-                "status": "failed",
-                "error": repr(error),
-                "traceback": traceback.format_exc(),
-                "elapsed_seconds": time.perf_counter() - begin,
-                "arguments": command,
-            }
-            failure["tasks_completed"] = isinstance(
-                error, run_ablation_2d.BaselineCompatibilityError
-            )
-            records.append(failure)
-            failures.append(failure)
-            if isinstance(error, run_ablation_2d.BaselineCompatibilityError):
-                # The individual experiment has already completed every variant's
-                # training and per-model evaluation. Defer this scientific-validity
-                # error so the remaining selected ablations can also finish.
-                baseline_compatibility_failures.append(failure)
-                continue
-            if not args.continue_on_error:
-                summary = {
-                    "run_tag": args.run_tag,
-                    "selected_ablations": selected,
-                    "started_at": started.isoformat(timespec="seconds"),
-                    "finished_at": datetime.now().isoformat(timespec="seconds"),
-                    "status": "failed",
-                    "experiments": records,
-                }
-                _attach_and_print_completion_summary(
-                    summary,
-                    _expected_serial_tasks(args, selected, config, records),
-                    title="Ablation serial completion summary",
+                failure["tasks_completed"] = isinstance(
+                    error, run_ablation_2d.BaselineCompatibilityError
                 )
-                _write_batch_summary(args, summary)
-                raise
+                records.append(failure)
+                failures.append(failure)
+                if isinstance(error, run_ablation_2d.BaselineCompatibilityError):
+                    # The individual experiment has already completed every variant's
+                    # training and per-model evaluation. Defer this scientific-validity
+                    # error so the remaining selected ablations can also finish.
+                    baseline_compatibility_failures.append(failure)
+                    continue
+                if not args.continue_on_error:
+                    summary = {
+                        "run_tag": args.run_tag,
+                        "selected_ablations": selected,
+                        "started_at": started.isoformat(timespec="seconds"),
+                        "finished_at": datetime.now().isoformat(timespec="seconds"),
+                        "status": "failed",
+                        "experiments": records,
+                    }
+                    _attach_and_print_completion_summary(
+                        summary,
+                        _expected_serial_tasks(args, selected, config, records),
+                        title="Ablation serial completion summary",
+                    )
+                    _write_batch_summary(args, summary)
+                    raise
     summary = {
         "run_tag": args.run_tag,
         "selected_ablations": selected,

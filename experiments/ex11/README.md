@@ -20,6 +20,8 @@ python scripts/experiments/run.py ex11 baseline all --tag v1 --evaluate-only
 python scripts/experiments/run.py ex11 baseline e1 --dataset air_t_ext_1_500_41_41 --tag v1
 ```
 
+单卡和多卡均按数据集分批。默认先运行翼型的全部所选组并生成汇总，再运行圆角 U 形槽。多卡在当前数据集内并行，当前数据集汇总后再派发下一个。续跑时沿用原数据集、种子、`--tag` 和评估配置，省略 `--force`。匹配的训练和评估分别复用，只补缺失项。
+
 ## 评估输出
 
 默认保存网格图和完整数值汇总。消融汇总中的 `interior_mse_vs_pde` 是与同工况 Winslow PDE 网格相比的内部节点坐标 MSE。非法单元比例及最差 Scaled Jacobian 使用同一组评估网格。可用 `--quality-plots all` 或 `--quality-plots scaled_jacobian max_angle` 追加质量图。其他指标、公共参数和输出路径见[消融实验套件说明](../README.md)。

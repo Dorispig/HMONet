@@ -1,0 +1,81 @@
+evaluation_root: outputs/results/3D
+output_root: outputs/downstream/poisson_3d/full_extrapolation
+datasets:
+  cah_t_ext_2_500_21_21_11:
+    values:
+    - 0.06
+    - 0.38
+    grids:
+    - 41x41x11
+    - 81x81x11
+  swb_a_ext_2_500_21_21_11:
+    values:
+    - 0.02
+    - 0.34
+    grids:
+    - 41x41x11
+    - 81x81x11
+  run_e_ext_2_500_41_41_11:
+    values:
+    - 1.52
+    - 1.55
+    grids:
+    - 41x41x11
+    - 81x81x11
+  teb_b_ext_2_500_21_21_11:
+    values:
+    - 0.08
+    - 0.36
+    grids:
+    - 41x41x11
+    - 81x81x11
+  bad_a_ext_2_500_21_21_11:
+    values:
+    - 20.0
+    - 90.0
+    grids:
+    - 41x41x11
+    - 81x81x11
+  lad_a_ext_2_500_21_21_11:
+    values:
+    - 0.0
+    - 0.2
+    grids:
+    - 41x41x11
+    - 81x81x11
+  srt_r_ext_2_500_21_21_11:
+    values:
+    - 0.52
+    - 0.96
+    grids:
+    - 41x41x11
+    - 81x81x11
+  sad_c_ext_2_500_21_21_11:
+    values:
+    - 0.5
+    - 1.42
+    grids:
+    - 41x41x11
+    - 81x81x11
+  tbp_a_ext_2_500_21_21_11:
+    values:
+    - 0.0
+    - 100.0
+    grids:
+    - 41x41x11
+    - 81x81x11
+methods:
+- TFI
+- PDE_Winslow
+- MeshONet
+- PI-MeshONet
+- ResMetaMesh
+- HMONet
+protocols:
+- exact_boundary_control
+- raw
+solutions:
+- sine_product
+- exponential_sine
+solver: cg
+plots: true

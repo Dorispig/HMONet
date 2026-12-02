@@ -65,6 +65,7 @@ python scripts/train/run_formal_batch.py --dimension 3 --resmetamesh-only --eval
 | 仅训练、权重选择与补训练对比图 | [训练命令](configs/2D/train_cli.md) | [训练命令](configs/3D/train_cli.md) |
 | 仅评估、质量指标、绘图和输出结构 | [评估命令](configs/2D/evaluate_cli.md) | [评估命令](configs/3D/evaluate_cli.md) |
 | 九类数据集逐条执行、ResMetaMesh 批处理 | [逐数据集命令](configs/2D/formal_external_commands.md) | [逐数据集命令](configs/3D/formal_external_commands.md) |
+| 制造解 Poisson 下游验证 | [二维实验](docs/downstream_poisson_2d.md) | [三维实验](docs/downstream_poisson_3d.md) |
 
 ## 消融实验
 

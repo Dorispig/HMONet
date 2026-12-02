@@ -21,6 +21,8 @@ python scripts/experiments/run.py ex12 baseline all --tag v1 --train-only
 python scripts/experiments/run.py ex12 baseline all --tag v1 --evaluate-only
 ```
 
+单卡和多卡均按数据集分批。默认先运行翼型的全部所选组并生成汇总，再运行圆角 U 形槽。多卡在当前数据集内并行，当前数据集汇总后再派发下一个。续跑时沿用原数据集、种子、`--tag` 和评估配置，省略 `--force`。匹配的训练和评估分别复用，只补缺失项。
+
 ## 评估输出
 
 逐工况的 `results.json` 与套件汇总的 `per_case_metrics.csv` 记录各项网格质量、非法单元数和比例、与 PDE 参考的内部点 MSE，以及训练总时间、完成轮数和平均每轮时间。同一训练在不同评估工况的用时会重复出现，统计成本时按数据集、变体和种子去重。默认生成网格对比图。用 `--quality-plots all` 或 `--quality-plots scaled_jacobian max_angle` 追加质量图。公共参数和结果目录见[消融总说明](../README.md)。
