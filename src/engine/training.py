@@ -1015,69 +1015,15 @@ def write_loss_outputs(output_dir, history, title):
             pass
 
 
-class DualSummaryWriter:
-    """Write matching TensorBoard events to two independent run directories."""
-
-    def __init__(self, primary, mirror):
-        self.writers = (primary, mirror)
-        self.log_dir = primary.log_dir
-        self.mirror_log_dir = mirror.log_dir
-        self.closed = False
-
-    def add_scalar(self, tag, value, global_step=None, walltime=None, **kwargs):
-        import time
-
-        if self.closed:
-            raise RuntimeError("TensorBoard writer is closed")
-        walltime = time.time() if walltime is None else walltime
-        for writer in self.writers:
-            writer.add_scalar(tag, value, global_step, walltime=walltime, **kwargs)
-
-    def add_text(self, tag, text_string, global_step=None, walltime=None):
-        import time
-
-        if self.closed:
-            raise RuntimeError("TensorBoard writer is closed")
-        walltime = time.time() if walltime is None else walltime
-        for writer in self.writers:
-            writer.add_text(tag, text_string, global_step, walltime=walltime)
-
-    def flush(self):
-        if not self.closed:
-            for writer in self.writers:
-                writer.flush()
-
-    def close(self):
-        # Training completion and the trainer's finally block may both close.
-        if not self.closed:
-            self.closed = True
-            try:
-                self.writers[0].close()
-            finally:
-                self.writers[1].close()
-
-
-def create_summary_writer(output_dir, enabled, mirror_dir=None, primary_enabled=True):
-    """Create an optional TensorBoard writer without making it mandatory."""
+def create_summary_writer(log_dir, enabled):
+    """Write each training run's TensorBoard events to its single log directory."""
     if not enabled:
         return None
     try:
         from torch.utils.tensorboard import SummaryWriter
     except ImportError:
         return None
-    if not primary_enabled:
-        if mirror_dir is None:
-            raise ValueError("mirror_dir is required when primary TensorBoard output is disabled")
-        return SummaryWriter(log_dir=str(mirror_dir))
-    primary = SummaryWriter(log_dir=str(output_dir / "tensorboard"))
-    if mirror_dir is None:
-        return primary
-    try:
-        mirror = SummaryWriter(log_dir=str(mirror_dir))
-    except Exception:
-        primary.close()
-        raise
-    return DualSummaryWriter(primary, mirror)
+    return SummaryWriter(log_dir=str(log_dir))
 
 
 def update_learning_rate(

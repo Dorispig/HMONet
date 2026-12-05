@@ -87,7 +87,8 @@ python scripts/evaluate/evaluate_2d.py ... --quality-plots all
 
 ```text
 outputs/
-├── training/2D|3D/       # 日志、TensorBoard、训练清单
+├── training/2D|3D/       # CSV、训练指标图和训练清单
+├── tensorboard/2D|3D/    # 每次训练的一份 TensorBoard 事件日志
 ├── checkpoints/2D|3D/    # 阶段/全局最佳与最终模型
 └── results/2D|3D/        # 正式评估
 ```

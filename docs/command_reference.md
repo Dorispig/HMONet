@@ -67,7 +67,7 @@ python scripts/train/train_evaluate.py --dimension 2 --dataset-mode both --model
 python src/data/generation/make_dataset_parametric_2d.py --family circle_airfoil_t --split extrapolation --version 1 --size 500 --grid-shape 21x21 --parameter-range 0.055 0.6
 python src/data/generation/make_dataset_parametric_3d.py --family swb_a --split extrapolation --version 2 --size 500 --grid-shape 11x21x11
 python -m pytest tests -q
-tensorboard --logdir outputs/training --port 6006
+tensorboard --logdir outputs/tensorboard --port 6006
 ```
 
 数据生成见[参数化数据集](dataset_generation.md)，评估产物见[评估体系](evaluation_system.md)。

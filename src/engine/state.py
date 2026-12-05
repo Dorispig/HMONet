@@ -521,7 +521,7 @@ def finish_dataset_training_comparisons(dataset_runs, dimension):
 
 
 def tensorboard_mirror_directory(args, config, mode, name, dimension, run_id):
-    """Mirror the training hierarchy under the outputs/tensorboard root."""
+    """Place the single TensorBoard log under the sibling tensorboard root."""
     checkpoint_root = Path(getattr(args, "checkpoint_root", "outputs/checkpoints"))
     dataset = getattr(args, "dataset_name", "dataset")
     folder = (
@@ -642,7 +642,7 @@ def create_run_directories(args, config, mode, name, dimension):
                 created.append(directory)
         except FileExistsError:
             # Only remove empty directories reserved by this call, never an
-            # existing run in training, checkpoints or the TensorBoard mirror.
+            # existing run in training, checkpoints or TensorBoard.
             for directory in reversed(created):
                 directory.rmdir()
             continue
@@ -715,23 +715,15 @@ class TrainingState:
             self.config, self.name, getattr(datasets[0], "root", None), mode
         )
         explicit_tensorboard = getattr(args, "tensorboard_directory", None)
-        self.tensorboard_mirror = (
+        self.tensorboard_directory = (
             Path(explicit_tensorboard)
-            if explicit_tensorboard and self.training["tensorboard_enabled"]
-            else (
-                tensorboard_mirror_directory(
-                    args, config, mode, self.name, f"{self.dimension}D", self.run_id
-                )
-                if self.training["tensorboard_enabled"]
-                else None
+            if explicit_tensorboard
+            else tensorboard_mirror_directory(
+                args, config, mode, self.name, f"{self.dimension}D", self.run_id
             )
         )
-        self.primary_tensorboard_enabled = explicit_tensorboard is None
         self.writer = create_summary_writer(
-            self.output,
-            self.training["tensorboard_enabled"],
-            self.tensorboard_mirror,
-            primary_enabled=self.primary_tensorboard_enabled,
+            self.tensorboard_directory, self.training["tensorboard_enabled"]
         )
         self._save_config()
         explicit_archive = getattr(args, "config_archive_directory", None)
@@ -1755,12 +1747,8 @@ class TrainingState:
             "global_best_metric_value": self.best,
             "global_best_model_dataset_mse": best_mse,
             "tensorboard_log_dir": (
-                portable_project_path(self.output / "tensorboard")
-                if self.writer is not None and self.primary_tensorboard_enabled
-                else None
-            ),
-            "tensorboard_mirror_log_dir": (
-                portable_project_path(self.tensorboard_mirror) if self.writer is not None else None
+                portable_project_path(self.tensorboard_directory)
+                if self.writer is not None else None
             ),
             "selected_dataset": self.mode,
             "dataset_path": portable_project_path(self.datasets[0].root),

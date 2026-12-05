@@ -634,6 +634,43 @@ class TestAblationTrainingReuse:
             train.assert_not_called()
             assert (sentinel.read_bytes()) == (b"preserve")
 
+    @pytest.mark.parametrize("complete", [False, True])
+    def test_baseline_restarts_interrupted_run_but_protects_completed_run(self, tmp_path, complete):
+        root = tmp_path / "ex11"
+        dataset = tmp_path / "scc_ext_1_500_41_41"
+        dataset.mkdir()
+        destination = root / "baseline" / dataset.name / "seed_7/v1"
+        old_checkpoint = destination / "checkpoints/best.pt"
+        old_checkpoint.parent.mkdir(parents=True)
+        old_checkpoint.write_bytes(b"interrupted checkpoint")
+        if complete:
+            (destination / "training_completed.json").write_text("{}", encoding="utf-8")
+        args = self.args(root, "v1")
+        args.ablation = "baseline"
+        args.dataset = [str(dataset)]
+        args.defer_finalization = True
+        config = {"seeds": [7]}
+        variants = [Variant("baseline", "baseline", ())]
+
+        with patch(
+            "scripts.experiments.run_ablation_2d.effective_training_identity",
+            return_value=("requested-fingerprint", {}),
+        ), patch(
+            "scripts.experiments.run_ablation_2d.train_one", side_effect=self.fake_train
+        ) as train:
+            if complete:
+                with pytest.raises(FileExistsError, match="Baseline content is protected"):
+                    execute(args, config, variants)
+                train.assert_not_called()
+                assert old_checkpoint.read_bytes() == b"interrupted checkpoint"
+            else:
+                assert execute(args, config, variants) == [destination]
+                assert execute(args, config, variants) == [destination]
+                train.assert_called_once()
+                archived, = (tmp_path / ".interrupted").rglob("best.pt")
+                assert archived.read_bytes() == b"interrupted checkpoint"
+                assert old_checkpoint.read_bytes() == b"checkpoint"
+
     def test_completed_evaluation_is_found_by_fingerprint(self):
         with TemporaryDirectory(dir=TEST_TEMP_ROOT) as temporary:
             root = Path(temporary)

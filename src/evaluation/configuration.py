@@ -468,7 +468,14 @@ def evaluation_options(config, case, args):
 def create_geometry(dimension, case, value):
     parameters = dict(case.get("fixed_parameters", {}))
     parameter = case.get("parameter")
-    if parameter:
+    parameter_sets = case.get("parameter_sets")
+    if parameter_sets is not None:
+        if not parameter:
+            raise ValueError("parameter_sets requires a parameter name for the case ID")
+        if value not in parameter_sets:
+            raise ValueError(f"Unknown evaluation case ID: {value!r}")
+        parameters.update(parameter_sets[value])
+    elif parameter:
         parameters[parameter] = value
     family = case.get("boundary_type", case.get("boundary"))
     if dimension == 2:
@@ -484,6 +491,8 @@ def create_geometry(dimension, case, value):
         from src.data.geometry.boundary_generator_3d import generate_boundary
 
         geometry = generate_boundary(family, **parameters)
+    if parameter_sets is not None:
+        parameters[parameter] = value
     return geometry, parameters
 
 

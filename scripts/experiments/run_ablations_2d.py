@@ -429,11 +429,10 @@ def _build_gpu_tasks(args, selected, datasets, seeds):
     return tasks
 
 
-def _run_dynamic_gpu_queue(args, selected):
+def _run_dynamic_gpu_queue(args, selected, config):
     if args.device:
         raise ValueError("Use either --device for serial execution or --gpus for the queue")
     gpu_ids = parse_gpu_ids(args.gpus)
-    config = run_ablation_2d._load_yaml_mapping(args.config)
     datasets = args.dataset or config.get("datasets", [])
     seeds = args.seeds or config.get("seeds", [])
     if not datasets or not seeds:
@@ -581,11 +580,12 @@ def main(argv=None):
             else ROOT / "configs/2D/evaluate.yaml"
         )
     ).resolve()
+    config = run_ablation_2d._load_yaml_mapping(args.config)
+    run_ablation_2d.apply_suite_evaluation_grid_defaults(args, config)
     if args.gpus:
         # GPU-queue dry-runs do not enter the individual worker process, so
         # perform the same non-blocking portability preview here.
         if args.dry_run:
-            config = run_ablation_2d._load_yaml_mapping(args.config)
             for ablation in selected:
                 preview_args = copy.copy(args)
                 preview_args.ablation = ablation
@@ -594,8 +594,7 @@ def main(argv=None):
                     config,
                     _configured_variants(args, ablation),
                 )
-        return _run_dynamic_gpu_queue(args, selected)
-    config = run_ablation_2d._load_yaml_mapping(args.config)
+        return _run_dynamic_gpu_queue(args, selected, config)
     started = datetime.now()
     records = []
     failures = []

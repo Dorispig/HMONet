@@ -592,7 +592,7 @@ def evaluate_object(
                 else None
             ),
         )
-        if dimension == 3 and method == "ResMetaMesh" and not options["analysis_only"]:
+        if method == "ResMetaMesh" and not options["analysis_only"]:
             (published / "adaptation_failure.json").unlink(missing_ok=True)
         if keep_generation_with_mesh or method == "ResMetaMesh":
             generation_sources[published] = (cache, source_signature)
@@ -1168,7 +1168,7 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
                     "error_type": type(error).__name__,
                     "error": str(error),
                 }
-                adaptation_failed = dimension == 3 and isinstance(error, ResMetaMeshAdaptationError)
+                adaptation_failed = isinstance(error, ResMetaMeshAdaptationError)
                 if adaptation_failed:
                     failure.update(method="ResMetaMesh", stage="adaptation", checkpoint=error.checkpoint)
                     root = _evaluation_root(
@@ -1185,7 +1185,7 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
                     print(f"  recorded adaptation failure; continuing: {error}", flush=True)
                 else:
                     print(f"ERROR: {type(error).__name__}: {error}", flush=True)
-                if not adaptation_failed and config.get("stop_on_error", True):
+                if not adaptation_failed and case.get("stop_on_error", config.get("stop_on_error", True)):
                     raise
         if cache_to_clean is not None and cache_to_clean.is_dir():
             shutil.rmtree(cache_to_clean)

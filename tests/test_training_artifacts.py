@@ -164,21 +164,14 @@ class TestTrainingRunDirectory:
                                 from src.models.mapping_modes import mapping_mode_path_name
                                 assert state.output.parent.name == mapping_mode_path_name(mapping)
                                 assert state.checkpoint.parent.name == mapping_mode_path_name(mapping)
-                            event = next(
-                                (state.output / "tensorboard").glob("events.out*")
-                            )
-                            events = EventAccumulator(str(event)).Reload()
-                            mirror_dir = state.tensorboard_mirror
-                            assert (mirror_dir.name) == (expected)
-                            assert (mirror_dir.relative_to(root / "tensorboard")) == (
+                            run_log = state.tensorboard_directory
+                            assert run_log.name == expected
+                            assert run_log.relative_to(root / "tensorboard") == (
                                 state.output.relative_to(root / "training")
                             )
-                            mirror = EventAccumulator(str(mirror_dir)).Reload()
-                            assert (events.Tags()) == (mirror.Tags())
-                            for tag in events.Tags()["scalars"]:
-                                assert (events.Scalars(tag)) == (mirror.Scalars(tag))
-                            for tag in events.Tags()["tensors"]:
-                                assert (events.Tensors(tag)) == (mirror.Tensors(tag))
+                            assert not (state.output / "tensorboard").exists()
+                            event, = run_log.glob("events.out*")
+                            events = EventAccumulator(str(event)).Reload()
                             assert (
                                 events.Scalars("loss/training")[0].value
                             ) == pytest.approx(0.25, abs=1e-7)

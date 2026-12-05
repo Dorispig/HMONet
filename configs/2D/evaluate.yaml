@@ -60,6 +60,80 @@ cases:
     train_grid: [41, 41]
     grid_shapes: [[101, 101], [201, 201], [401, 401]]
     fixed_parameters: {width: 3.0, height: 2.0, notch_width: 0.9, radius: 0.25}
+  # ex14 cases. Kept out of the formal default_cases list.
+  run_ext_3_10_41_41:
+    stop_on_error: false
+    boundary_type: rounded_u_notch
+    split: extrapolation
+    parameter: depth
+    values: [1.52, 1.55]
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201]]
+    fixed_parameters: {width: 3.0, height: 2.0, notch_width: 0.9, radius: 0.25}
+  air_t_ext_3_10_41_41:
+    stop_on_error: false
+    boundary_type: circle_airfoil_t
+    split: extrapolation
+    parameter: t
+    values: [0.62, 0.65]
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201]]
+    fixed_parameters: {radius: 1.0, m: 0.02, p: 0.4, c: 1.0, center: [0.0, 0.0]}
+  air_t_ext_3_50_41_41:
+    stop_on_error: false
+    boundary_type: circle_airfoil_t
+    split: extrapolation
+    parameter: t
+    values: [0.62, 0.65]
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201]]
+    fixed_parameters: {radius: 1.0, m: 0.02, p: 0.4, c: 1.0, center: [0.0, 0.0]}
+  air_t_ext_3_100_41_41:
+    stop_on_error: false
+    boundary_type: circle_airfoil_t
+    split: extrapolation
+    parameter: t
+    values: [0.62, 0.65]
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201]]
+    fixed_parameters: {radius: 1.0, m: 0.02, p: 0.4, c: 1.0, center: [0.0, 0.0]}
+  run_ext_3_50_41_41:
+    stop_on_error: false
+    boundary_type: rounded_u_notch
+    split: extrapolation
+    parameter: depth
+    values: [1.52, 1.55]
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201]]
+    fixed_parameters: {width: 3.0, height: 2.0, notch_width: 0.9, radius: 0.25}
+  run_ext_3_100_41_41:
+    stop_on_error: false
+    boundary_type: rounded_u_notch
+    split: extrapolation
+    parameter: depth
+    values: [1.52, 1.55]
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201]]
+    fixed_parameters: {width: 3.0, height: 2.0, notch_width: 0.9, radius: 0.25}
+  run_scale_ext_1_200_41_41:
+    boundary_type: scaled_rounded_u_notch
+    split: extrapolation
+    parameter: case_id
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201]]
+    fixed_parameters: {width: 3.0, height: 2.0, notch_width: 0.9, radius: 0.25}
+    values: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    parameter_sets:
+      6: {depth: 1.52, scale: 0.25}
+      7: {depth: 1.52, scale: 0.75}
+      8: {depth: 1.52, scale: 1.0}
+      9: {depth: 1.52, scale: 1.5}
+      10: {depth: 1.52, scale: 4.0}
+      11: {depth: 1.55, scale: 0.25}
+      12: {depth: 1.55, scale: 0.75}
+      13: {depth: 1.55, scale: 1.0}
+      14: {depth: 1.55, scale: 1.5}
+      15: {depth: 1.55, scale: 4.0}
   scc_ext_1_500_41_41:
     boundary_type: smooth_constricted_channel
     split: extrapolation

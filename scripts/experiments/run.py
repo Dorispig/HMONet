@@ -1,4 +1,4 @@
-"""Compact entry point for 2-D experiment suites and the 3-D ex13 suite.
+"""Compact entry point for experiment suites.
 
 Examples::
 
@@ -121,6 +121,10 @@ def main(argv=None):
         from scripts.experiments import run_hard_boundary_3d
 
         return run_hard_boundary_3d.main(arguments[1:])
+    if arguments and arguments[0] == "ex14":
+        from scripts.experiments import run_few_shape_comparison_2d
+
+        return run_few_shape_comparison_2d.main(arguments[1:])
     args = build_parser().parse_args(arguments)
     return run_ablations_2d.main(command_from_args(args))
 

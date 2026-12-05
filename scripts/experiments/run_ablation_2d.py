@@ -281,6 +281,12 @@ def dataset_grid(path: Path) -> tuple[int, int]:
     return shape
 
 
+def apply_suite_evaluation_grid_defaults(args, config: dict) -> None:
+    shapes = config.get("evaluation_grid_shapes")
+    if shapes and not args.evaluation_grid_shapes:
+        args.evaluation_grid_shapes = [grid_shape_name(shape) for shape in shapes]
+
+
 def evaluation_grid_shapes(args) -> list[tuple[int, int]]:
     """Parse evaluation grid sizes without changing the training identity."""
     configured = getattr(args, "evaluation_grid_shapes", None)
@@ -887,7 +893,6 @@ def report_dry_run_output_paths(args, config: dict, variants: list[Variant]) -> 
                         (
                             "training TensorBoard event",
                             destination
-                            / "training"
                             / "tensorboard"
                             / "events.out.tfevents.9999999999.HMONet-worker.999999.0",
                         ),
@@ -1269,6 +1274,39 @@ def load_training_from_directory(directory: Path):
         "summary_path": summary_path,
         "summary": summary,
     }
+
+
+def _is_interrupted_baseline(directory: Path) -> bool:
+    """Recognize an unfinished run tree without weakening completion protection."""
+    return (
+        any((directory / name).is_dir() for name in ("training", "checkpoints", "effective_config"))
+        and not any(
+            (directory / name).exists()
+            for name in (
+                "completed.json", "training_completed.json",
+                "training/training_summary.json", "checkpoints/training_summary.json",
+                "checkpoints/final.pt",
+            )
+        )
+        and load_training_from_directory(directory) is None
+    )
+
+
+def _archive_interrupted_baseline(directory: Path, cache_root: Path) -> Path:
+    # Keep the partial checkpoint and logs outside the reusable experiment tree.
+    source = directory.resolve()
+    archive_root = cache_root.parent / ".interrupted"
+    relative = source.relative_to(cache_root)
+    if source != directory or not relative.parts or relative.parts[0] != BASELINE_ABLATION:
+        raise ValueError(f"Unexpected interrupted baseline path: {directory}")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    archive = archive_root / cache_root.name / relative.with_name(f"{relative.name}_{stamp}")
+    if archive.resolve() != archive or not archive.is_relative_to(cache_root.parent):
+        raise ValueError(f"Unexpected interrupted baseline archive: {archive}")
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    if archive.exists():
+        raise FileExistsError(archive)
+    return directory.rename(archive)
 
 
 def find_reusable_training(
@@ -2702,9 +2740,18 @@ def execute(args, config, variants: list[Variant]):
                         "baseline suite first; the current suite will never create or "
                         "modify it."
                     )
+                interrupted_baseline = (
+                    args.ablation == BASELINE_ABLATION
+                    and not force_training
+                    and destination.is_dir()
+                    and _is_interrupted_baseline(destination)
+                )
                 if args.dry_run:
                     if not reusable:
-                        action = "missing-training" if args.evaluate_only else "train+evaluate"
+                        if args.evaluate_only:
+                            action = "missing-training"
+                        else:
+                            action = "restart-incomplete+evaluate" if interrupted_baseline else "train+evaluate"
                     elif args.train_only:
                         action = "reuse-training"
                     else:
@@ -2759,14 +2806,18 @@ def execute(args, config, variants: list[Variant]):
                     reusable and reusable["directory"].resolve() == destination.resolve()
                 )
                 if destination.exists() and not source_is_destination:
-                    if args.ablation == BASELINE_ABLATION and not force_training:
+                    if interrupted_baseline:
+                        archived = _archive_interrupted_baseline(destination, cache_root)
+                        print(f"Restart incomplete baseline: {destination} | archived: {archived}", flush=True)
+                    elif args.ablation == BASELINE_ABLATION and not force_training:
                         raise FileExistsError(
-                            "The baseline run directory already exists but its training "
-                            "identity does not match the requested run: "
+                            "The baseline run directory contains a completed run or "
+                            "unrecognized files that cannot be reused for this request: "
                             f"{destination}. Baseline content is protected; use --force "
                             "to retrain and replace it, or choose another --run-tag."
                         )
-                    shutil.rmtree(destination)
+                    else:
+                        shutil.rmtree(destination)
                 # Training and evaluation use separate identities. Evaluation output
                 # is refreshed only when no matching completed evaluation can be reused.
                 shutil.rmtree(eval_root, ignore_errors=True)
@@ -3260,6 +3311,7 @@ def main(argv=None):
         raise ValueError("--train-only and --evaluate-only are mutually exclusive")
     os.chdir(ROOT)
     config = _load_yaml_mapping(args.config)
+    apply_suite_evaluation_grid_defaults(args, config)
     if args.train_config is not None and args.train_config.resolve() != args.baseline_config.resolve():
         raise ValueError(
             "All ablations use one frozen baseline. --train-config must equal "

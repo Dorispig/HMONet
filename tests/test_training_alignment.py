@@ -554,7 +554,6 @@ class TestTrainingIntegration:
                         "dataset_mse.png",
                         "training_summary.json",
                         "training_summary.csv",
-                        "tensorboard",
                     }
 
                     assert ({path.name for path in folder.iterdir()}) == (
@@ -564,17 +563,9 @@ class TestTrainingIntegration:
                         EventAccumulator,
                     )
 
-                    primary = EventAccumulator(summary["tensorboard_log_dir"]).Reload()
-                    mirror = EventAccumulator(
-                        summary["tensorboard_mirror_log_dir"]
-                    ).Reload()
-                    assert (primary.Tags()) == (mirror.Tags())
-                    for tag in primary.Tags()["scalars"]:
-                        assert (primary.Scalars(tag)) == (mirror.Scalars(tag))
-                    for tag in primary.Tags()["tensors"]:
-                        assert (primary.Tensors(tag)) == (mirror.Tensors(tag))
-                    assert ("run/summary/text_summary") in (primary.Tags()["tensors"])
-                    assert ("summary/best_metric_value") in (primary.Tags()["scalars"])
+                    events = EventAccumulator(summary["tensorboard_log_dir"]).Reload()
+                    assert "run/summary/text_summary" in events.Tags()["tensors"]
+                    assert "summary/best_metric_value" in events.Tags()["scalars"]
                     assert Path(summary["config_yaml"]).is_file()
                     checkpoint = Path(summary["checkpoint_dir"])
                     for filename in (

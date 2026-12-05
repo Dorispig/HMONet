@@ -206,6 +206,21 @@ def rounded_u_notch_boundary(
     )
 
 
+def scaled_rounded_u_notch_boundary(
+    depth, scale, *, width=3.0, height=2.0, notch_width=0.9, radius=0.25
+):
+    """Scale all lengths of the exact rounded U-notch about the origin."""
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("scale must be finite and positive")
+    return rounded_u_notch_boundary(
+        width=scale * width,
+        height=scale * height,
+        notch_width=scale * notch_width,
+        depth=scale * depth,
+        radius=scale * radius,
+    )
+
+
 def gear_spline_boundary(
     width=2.0, height=1.6, teeth=8, amplitude=0.16, controls_per_wave=16
 ):
@@ -353,6 +368,7 @@ BOUNDARY_GENERATORS = {
     "smooth_constricted_channel": smooth_constricted_channel_boundary,
     "variable_width_s_channel": variable_width_s_channel_boundary,
     "rounded_u_notch": rounded_u_notch_boundary,
+    "scaled_rounded_u_notch": scaled_rounded_u_notch_boundary,
     "gear_spline": gear_spline_boundary,
     "four_convex_semicircle": four_convex_semicircle_boundary,
     "four_convex_arcs": four_convex_semicircle_boundary,

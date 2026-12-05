@@ -51,8 +51,6 @@ def generate_resmetamesh(geometry, shape, checkpoint, checkpoint_digest, device,
         try:
             runtime[geometry_key] = adapt_shape(model, geometry, training, seed, device)
         except Exception as error:
-            if len(shape) != 3:
-                raise
             # All output resolutions on this geometry use the same adaptation.
             reason = f"{type(error).__name__}: {error}"
             runtime[geometry_key] = reason

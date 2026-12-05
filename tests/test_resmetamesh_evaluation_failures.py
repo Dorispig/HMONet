@@ -1,4 +1,4 @@
-"""Check that a failed 3-D adaptation preserves unrelated evaluation results."""
+"""Check that a failed adaptation preserves unrelated evaluation results."""
 
 import json
 from types import SimpleNamespace
@@ -10,7 +10,8 @@ from scripts.train import run_formal_batch, train_evaluate
 from src.evaluation import resmetamesh
 
 
-def test_failed_adaptation_is_attempted_once_for_all_output_grids(monkeypatch, tmp_path):
+@pytest.mark.parametrize("shapes", [((11, 11), (21, 21)), ((11, 11, 11), (21, 21, 11))])
+def test_failed_adaptation_is_attempted_once_for_all_output_grids(monkeypatch, tmp_path, shapes):
     checkpoint = tmp_path / "final.pt"
     runtime = {("resmetamesh-model", str(checkpoint), "digest", "cpu"): (object(), {}, 1, {})}
     geometry = SimpleNamespace(to_dict=lambda: {"value": 0.2})
@@ -21,16 +22,16 @@ def test_failed_adaptation_is_attempted_once_for_all_output_grids(monkeypatch, t
         raise FloatingPointError("Non-finite residual")
 
     monkeypatch.setattr(resmetamesh, "adapt_shape", fail)
-    for size in (11, 21):
+    for shape in shapes:
         with pytest.raises(resmetamesh.ResMetaMeshAdaptationError, match="Non-finite residual"):
             resmetamesh.generate_resmetamesh(
-                geometry, (size, size, 11), checkpoint, "digest", "cpu", {}, runtime
+                geometry, shape, checkpoint, "digest", "cpu", {}, runtime
             )
     assert len(calls) == 1
 
 
-def test_3d_evaluation_logs_failed_case_and_completes_remaining_jobs(monkeypatch, tmp_path):
-    shape = (11, 21, 11)
+@pytest.mark.parametrize(("dimension", "shape"), [(2, (11, 21)), (3, (11, 21, 11))])
+def test_evaluation_logs_failed_case_and_completes_remaining_jobs(monkeypatch, tmp_path, dimension, shape):
     jobs = [
         ("sample", {}, tag, shape, None, {}) for tag in ("0.1", "0.2", "0.3")
     ]
@@ -55,11 +56,12 @@ def test_3d_evaluation_logs_failed_case_and_completes_remaining_jobs(monkeypatch
     monkeypatch.setattr(evaluation_common, "implementation_version", lambda: "test")
     monkeypatch.setattr(evaluation_common, "evaluate_object", evaluate)
     with pytest.raises(evaluation_common.EvaluationTasksFailed) as caught:
-        evaluation_common.run_evaluation(3, None, {"stop_on_error": True})
+        evaluation_common.run_evaluation(dimension, None, {"stop_on_error": True})
 
     assert calls == ["0.1", "0.2", "0.3"]
     assert caught.value.records == [{"parameter": "0.2"}, {"parameter": "0.3"}]
-    report = tmp_path / "3D/sample/11x21x11/0.1/ResMetaMesh/raw/adaptation_failure.json"
+    grid = "x".join(map(str, shape))
+    report = tmp_path / f"{dimension}D/sample/{grid}/0.1/ResMetaMesh/raw/adaptation_failure.json"
     assert json.loads(report.read_text(encoding="utf-8"))["stage"] == "adaptation"
 
 
