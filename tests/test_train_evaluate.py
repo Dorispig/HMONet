@@ -144,14 +144,37 @@ class TestPipeline:
                 / "cah_t_ext_1_500_11_21_11/11x21x11/0.38/.cache/HMONet/CCAP/generation.npz"
             ).read_bytes() == b"mesh"
 
+    def test_tagged_worker_analysis_promotion_uses_method_first_path(self, tmp_path):
+        stage = tmp_path / ".evaluate/3D/example/hmonet/20261030/v2"
+        case = stage / "41x41x11/0.1"
+        method = case / "HMONet/CCAP/raw"
+        (case / ".cache").mkdir(parents=True)
+        method.mkdir(parents=True)
+        (case / "results.json").write_text("{}", encoding="utf-8")
+        (method / "analysis_metadata.json").write_text('{"signature": "quality"}', encoding="utf-8")
+        (method / "mesh.npy").write_bytes(b"mesh")
+        published = tmp_path / "results/3D"
+        details = promote_worker_evaluation_caches(
+            3, [stage], published, scoped_case_roots=True, hmonet_run_tag="v2",
+        )
+        assert details["analysis_copied"] == 1
+        expected = published / "example/41x41x11/0.1"
+        assert (expected / "HMONet/v2/CCAP/raw/mesh.npy").read_bytes() == b"mesh"
+        assert not (expected / "v2/HMONet").exists()
+
     def test_formal_hmonet_case_tag_does_not_move_shared_methods(self):
-        from scripts.evaluate.evaluation_common import _job_root
+        from scripts.evaluate.evaluation_common import _job_method_directory, _job_root
 
         for dimension, shape in ((2, (101, 101)), (3, (41, 41, 11))):
             options = {"output_root": "outputs/results", "hmonet_run_tag": "v2",
                        "methods": ["PDE_Winslow", "HMONet"]}
             shared = _job_root(dimension, "air", shape, "0.62", options, shared=True)
-            assert _job_root(dimension, "air", shape, "0.62", options) == shared / "v2"
+            joint = _job_root(dimension, "air", shape, "0.62", options)
+            assert joint == shared / "v2"
+            hmonet = _job_method_directory(joint, shared, "HMONet", "CCAP", "raw")
+            assert hmonet == shared / "HMONet/v2/CCAP/raw"
+            assert _job_method_directory(shared, shared, "HMONet", "CCAP", "raw") == shared / "HMONet/CCAP/raw"
+            assert _job_method_directory(shared, shared, "MeshONet", "CCAP", "raw") == shared / "MeshONet/raw"
             options["methods"] = ["PDE_Winslow", "MeshONet"]
             assert _job_root(dimension, "air", shape, "0.62", options) == shared
 

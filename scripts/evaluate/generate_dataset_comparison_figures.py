@@ -514,6 +514,8 @@ def discover_jobs(
     dataset_root: Path,
     grids: tuple[str, ...] | None,
     values: tuple[str, ...] | None,
+    *,
+    run_tag: str | None = None,
 ) -> list[Path]:
     selected_grids = set(grids or ())
     selected_values = set(values or ())
@@ -524,22 +526,28 @@ def discover_jobs(
         for value in sorted(path for path in grid.iterdir() if path.is_dir()):
             if selected_values and value.name not in selected_values:
                 continue
-            if (value / "results.json").is_file() or (value / "evaluation_timing.json").is_file():
+            metadata_root = value / run_tag if run_tag else value
+            if (
+                (metadata_root / "results.json").is_file()
+                or (metadata_root / "evaluation_parameters.json").is_file()
+                or (not run_tag and (value / "v1/results.json").is_file())
+                or (not run_tag and (value / "evaluation_timing.json").is_file())
+            ):
                 jobs.append(value)
     return jobs
 
 
 def load_saved_six_method_statistics(root: Path, metrics: tuple[str, ...], *, shared_root=None):
     """Read matched raw, direct and IDW evaluations without running any solver."""
-    raw_directory = formal_hmonet_artifact(root, RAW_COMPARISON)
+    raw_directory = formal_hmonet_artifact(root, RAW_COMPARISON / "evaluation_result.json").parent
     shared_root = shared_root or root
     def projection_comparison(mode):
         relative = Path(f"comparisons/CCAP/H_raw__M_{mode}__PI_{mode}")
         for case in (root, shared_root / "v1", shared_root):
             for group in (SIX_METHOD_GROUP, "TFI_PDE_M_PI_H"):
-                directory = case / relative / group
-                if (directory / "evaluation_result.json").is_file():
-                    return directory
+                path = formal_hmonet_artifact(case, relative / group / "evaluation_result.json")
+                if path.is_file():
+                    return path.parent
         raise FileNotFoundError(f"{mode} comparison at {shared_root}")
     raw = load_json(raw_directory / "evaluation_result.json")
     shape = tuple(raw["grid_shape"])
@@ -595,11 +603,17 @@ def load_saved_six_method_statistics(root: Path, metrics: tuple[str, ...], *, sh
     return raw, statistics, projection_times
 
 
+def case_comparison_figure_root(args, root):
+    if getattr(args, "run_tag", None):
+        return root.parent / "comparisons" / args.run_tag / "summary_comparisons"
+    return root / "summary_comparisons"
+
+
 def process_saved_six_method_job(args, root: Path, metrics: tuple[str, ...]) -> dict:
     record, stats, projection_times = load_saved_six_method_statistics(
         root, metrics, shared_root=root.parent if getattr(args, "run_tag", None) else root,
     )
-    output = root / "summary_comparisons" / "six_methods"
+    output = case_comparison_figure_root(args, root) / "six_methods"
     output.mkdir(parents=True, exist_ok=True)
     timing_rows = plot_inference_times(
         output, record["timings"], projection_times, args.formats, include_resmetamesh=True,
@@ -658,7 +672,7 @@ def process_job(args, root: Path, metrics: tuple[str, ...]) -> dict:
         "HMONet": meshes["HMONet"],
         **projection_meshes,
     }
-    output = root / "summary_comparisons"
+    output = case_comparison_figure_root(args, root)
     output.mkdir(parents=True, exist_ok=True)
     timing_rows = plot_inference_times(
         output,
@@ -743,6 +757,7 @@ def main(argv=None) -> int:
         dataset_root,
         tuple(args.grids) if args.grids else None,
         tuple(args.values) if args.values else None,
+        run_tag=args.run_tag,
     )
     if args.run_tag:
         jobs = [leaf / args.run_tag for leaf in jobs if (leaf / args.run_tag / "results.json").is_file()]

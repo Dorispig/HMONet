@@ -1,5 +1,6 @@
 """Output namespace and compatibility rules for formal HMONet runs."""
 
+from pathlib import Path
 import re
 
 from src.models.mapping_modes import normalize_mapping_mode
@@ -60,11 +61,27 @@ def matches_hmonet_tag(directory, tag):
 
 
 
-def formal_hmonet_artifact(case, relative, run_tag="v1"):
-    """Read the tagged result first, with fallback for unmigrated v1 downloads."""
-    tagged = case / validate_run_tag(run_tag) / relative
-    return case / relative if run_tag == "v1" and not tagged.exists() else tagged
-
+def formal_hmonet_artifact(case, relative, run_tag=None):
+    """Resolve formal artifacts across the current and previous archive layouts."""
+    relative = Path(relative)
+    selected_tag = validate_run_tag(run_tag or "v1")
+    tagged = case / selected_tag / relative
+    if relative.parts[0] in {"HMONet", "comparisons"}:
+        category, *suffix = relative.parts
+        current = (case / category / selected_tag).joinpath(*suffix)
+        if current.exists():
+            return current
+        if run_tag is None:
+            # Plot readers sometimes receive the tagged comparison case instead
+            # of the untagged parameter directory.
+            sibling = (case.parent / category / case.name).joinpath(*suffix)
+            if sibling.exists():
+                return sibling
+        if tagged.exists():
+            return tagged
+        legacy = case / relative
+        return legacy if selected_tag == "v1" and legacy.exists() else current
+    return case / relative if selected_tag == "v1" and not tagged.exists() else tagged
 
 
 def formal_checkpoint_tag(path, project_root):

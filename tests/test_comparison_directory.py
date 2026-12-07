@@ -29,6 +29,14 @@ class TestComparisonDirectory:
         assert (actual) == (expected)
         assert ("PI_raw") not in (actual.parts)
 
+    def test_tagged_comparison_is_under_the_dedicated_comparison_root(self):
+        root = Path("result")
+        names = ["TFI", "PDE_Winslow", "MeshONet", "PI-MeshONet", "HMONet", "ResMetaMesh"]
+        for tag in ("v1", "v2"):
+            assert comparison_directory(root, "CCAP", self.options(), names, run_tag=tag) == (
+                root / f"comparisons/{tag}/CCAP/H_raw__M_raw/TFI_PDE_M_PI_H_RM"
+            )
+
     def test_nondefault_pi_projection_is_encoded_without_extra_level(self):
         names = ["TFI", "MeshONet", "PI-MeshONet", "HMONet"]
         actual = comparison_directory(

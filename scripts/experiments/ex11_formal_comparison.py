@@ -16,6 +16,7 @@ from src.evaluation.artifacts import (
 )
 from src.evaluation.configuration import ROOT, build_parser, create_geometry, evaluation_options
 from src.evaluation.method_order import ordered_methods
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.utils.paths import portable_project_path, prepare_output_file
 
 METHODS = tuple(ordered_methods(("TFI", "PDE_Winslow", "MeshONet", "PI-MeshONet", "ResMetaMesh", "HMONet")))
@@ -31,12 +32,11 @@ def formal_case_root(dimension, dataset, shape, value):
 
 
 def _archived_group(source):
-    for root in (source / "v1", source):
-        for name in ("TFI_PDE_M_PI_H_RM", "TFI_PDE_M_PI_H"):
-            directory = root / FORMAL_GROUP / name
-            record = read_json(directory / "evaluation_result.json")
-            if record:
-                return directory, record
+    for name in ("TFI_PDE_M_PI_H_RM", "TFI_PDE_M_PI_H"):
+        path = formal_hmonet_artifact(source, Path(FORMAL_GROUP) / name / "evaluation_result.json", "v1")
+        record = read_json(path)
+        if record:
+            return path.parent, record
     return None, {}
 
 

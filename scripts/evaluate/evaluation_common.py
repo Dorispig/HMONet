@@ -122,6 +122,7 @@ def _shared_network_result(root, method, mapping, shape, parameters, options, ch
         root / "results.json",
         root / "v1/results.json",
         raw_dir / "evaluation_result.json",
+        *root.glob("comparisons/v1/**/evaluation_result.json"),
         *root.glob("v1/comparisons/**/evaluation_result.json"),
         *root.glob("comparisons/**/evaluation_result.json"),
     ]
@@ -371,16 +372,25 @@ def mapping_combinations(options):
     ]
 
 
-def method_directory(root, method, mapping, projection=None):
+def method_directory(root, method, mapping, projection=None, *, run_tag=None):
     """Keep weights' internal mapping and external boundary processing separate."""
     path = root / method_path_name(method)
     if method.startswith("HMONet") or method == "QG-HMONet":
-        path = root / "HMONet" / mapping_mode_path_name(mapping)
+        path = root / "HMONet"
+        if run_tag is not None and method.startswith("HMONet"):
+            path /= run_tag
+        path /= mapping_mode_path_name(mapping)
     if projection is not None:
         path /= projection_path_name(projection)
     if method == "HMONet_PDE_refined":
         path /= "pde_refined"
     return path
+
+
+def _job_method_directory(root, case_root, method, mapping, projection=None):
+    if root != case_root and method.startswith("HMONet"):
+        return method_directory(case_root, method, mapping, projection, run_tag=root.name)
+    return method_directory(root, method, mapping, projection)
 
 
 def save_generation_with_mesh(dimension, options):
@@ -392,7 +402,7 @@ def save_generation_with_mesh(dimension, options):
     )
 
 
-def comparison_directory(root, mapping, options, names):
+def comparison_directory(root, mapping, options, names, *, run_tag=None):
     """Return one flat comparison path for the selected method combination.
 
     The innermost directory already records every compared method. Therefore
@@ -404,6 +414,8 @@ def comparison_directory(root, mapping, options, names):
         return method_directory(root, "ResMetaMesh", mapping, "raw")
     tags = {"inverse_distance": "idw", "direct": "direct", "none": "raw"}
     parent = root / "comparisons"
+    if run_tag is not None:
+        parent /= run_tag
     pimeshonet_projection = tags[options["pimeshonet_boundary_projection"]]
     if "HMONet" in names:
         parent /= mapping_mode_path_name(mapping)
@@ -639,7 +651,9 @@ def evaluate_object(
         cache = method_root / ".cache" / method_path_name(method)
         method_mapping = selected_mapping(method, mapping, options)
         network = method in ("HMONet", "QG-HMONet", "MeshONet", "PI-MeshONet", "ResMetaMesh")
-        published = method_directory(method_root, method, method_mapping, "raw" if network else None)
+        published = _job_method_directory(
+            method_root, shared_root, method, method_mapping, "raw" if network else None,
+        )
         if shared_only and network and method != "HMONet":
             archived = _shared_network_result(shared_root, method, method_mapping, shape, parameters, options, checkpoints[method])
             if archived is not None:
@@ -707,8 +721,8 @@ def evaluate_object(
             raw_meshes[method] = points.copy()
             raw_summary, _ = boundary_error(points, exact, ids)
             error_records.append(dict(method=method, stage="raw", **raw_summary))
-            raw_directory = method_directory(
-                method_root, method, selected_mapping(method, mapping, options), "raw"
+            raw_directory = _job_method_directory(
+                method_root, shared_root, method, method_mapping, "raw",
             )
             if options["generation_only"]:
                 ensure_output_directory(raw_directory, context="Evaluation method directory")
@@ -774,8 +788,8 @@ def evaluate_object(
                     "power": options["inverse_distance_power"],
                 }
             )
-            directories[method] = method_directory(
-                method_root, method, selected_mapping(method, mapping, options), mode
+            directories[method] = _job_method_directory(
+                method_root, shared_root, method, method_mapping, mode,
             )
         else:
             signatures[method] = source_signature
@@ -807,8 +821,8 @@ def evaluate_object(
         )
         cache = root / ".cache/HMONet" / mapping_mode_path_name(mapping) / "refinement"
         meta = read_json(cache / "metadata.json", {})
-        directories[method] = method_directory(
-            root, method, mapping, options["hmonet_boundary_projection"]
+        directories[method] = _job_method_directory(
+            root, shared_root, method, mapping, options["hmonet_boundary_projection"],
         )
         saved_mesh = cache / "mesh.npy"
         if keep_generation_with_mesh and not saved_mesh.is_file():
@@ -883,7 +897,9 @@ def evaluate_object(
         metadata["hmonet_run_tag"] = options["hmonet_run_tag"]
     if dimension == 3:
         metadata["nz"] = shape[2]
-    comparison = comparison_directory(root, mapping, options, list(meshes))
+    comparison = comparison_directory(
+        shared_root, mapping, options, list(meshes), run_tag=root.name if tagged else None,
+    )
     # Keep the recorded artifact directory valid even when plots are disabled;
     # compact JSON/CSV summaries and manifests still belong to this group.
     if not options["generation_only"]:
@@ -1221,8 +1237,8 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
                         models,
                         defer=True,
                         published_directory=(
-                            method_directory(
-                                method_root, method, selected_mapping(method, mapping, options), "raw"
+                            _job_method_directory(
+                                method_root, shared_root, method, selected_mapping(method, mapping, options), "raw",
                             )
                             if save_generation_with_mesh(dimension, options)
                             or options["analysis_only"]

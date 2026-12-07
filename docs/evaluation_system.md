@@ -93,7 +93,7 @@ outputs/
 └── results/2D|3D/        # 正式评估
 ```
 
-参数级评估目录按“维度/数据集/网格规模/参数”组织。HMONet 的单方法网格、含 HMONet 的对比及该标签的汇总写入参数目录下的 `<run-tag>/`，共用单方法结果直接保存在参数目录。详见[正式 HMONet 归档](formal_hmonet_runs.md)。网络方法在目录内区分 raw、映射模式和外部后处理；比较目录名称包含实际参与的方法，不额外嵌套 PI-MeshONet 层级。为控制 Windows 路径长度，硬边界映射目录采用稳定缩写：`RAP`=`rational_affine`，`CR`=`coons_residual`，`CCAP`=`corner_corrected_affine`；比较组中 `H`、`M`、`PI`、`RM` 分别表示 HMONet、MeshONet、PI-MeshONet、ResMetaMesh，`raw` 表示未进行外部边界后处理，`idw` 表示 inverse-distance 后处理。
+参数级评估目录按“维度/数据集/网格规模/参数”组织。HMONet 单方法网格写入参数目录下的 `HMONet/<run-tag>/`，含 HMONet 的对比写入参数目录下的 `comparisons/<run-tag>/`，工况摘要写入 `<run-tag>/results.json`。其他方法的单方法结果直接保存在参数目录。详见[正式 HMONet 归档](formal_hmonet_runs.md)。网络方法在目录内区分 raw、映射模式和外部后处理；比较目录名称包含实际参与的方法，不额外嵌套 PI-MeshONet 层级。为控制 Windows 路径长度，硬边界映射目录采用稳定缩写：`RAP`=`rational_affine`，`CR`=`coons_residual`，`CCAP`=`corner_corrected_affine`；比较组中 `H`、`M`、`PI`、`RM` 分别表示 HMONet、MeshONet、PI-MeshONet、ResMetaMesh，`raw` 表示未进行外部边界后处理，`idw` 表示 inverse-distance 后处理。
 
 常见方法目录包含：
 

@@ -9,8 +9,8 @@
 | 训练对比 | `outputs/training/<维度>/<数据集>/comparison/<run-tag>/` |
 | TensorBoard | `outputs/tensorboard/<维度>/<数据集>/hmonet/<映射>/<run-tag>/<运行时间>/` |
 | 有效训练配置 | `configs/<维度>/<数据集>/HMONet/<映射>/<run-tag>/<运行时间>/train.yaml` |
-| HMONet 网格与质量 | `outputs/results/<维度>/<数据集>/<节点规模>/<参数>/<run-tag>/HMONet/<映射>/raw/` |
-| 方法对比 | `outputs/results/<维度>/<数据集>/<节点规模>/<参数>/<run-tag>/comparisons/<映射>/<后处理组合>/<方法组合>/` |
+| HMONet 网格与质量 | `outputs/results/<维度>/<数据集>/<节点规模>/<参数>/HMONet/<run-tag>/<映射>/raw/` |
+| 方法对比 | `outputs/results/<维度>/<数据集>/<节点规模>/<参数>/comparisons/<run-tag>/<映射>/<后处理组合>/<方法组合>/` |
 | 逐工况汇总 | `outputs/results/<维度>/<数据集>/<节点规模>/<参数>/<run-tag>/results.json` |
 | 共用评估 | `outputs/results/<维度>/<数据集>/<节点规模>/<参数>/{TFI,PDE,MeshONet,PI-MeshONet,ResMetaMesh}/` |
 
@@ -22,7 +22,7 @@
 python scripts/train/migrate_hmonet_runs.py --dimension 3
 ```
 
-本地二维与三维同时迁移可省略 `--dimension 3`。迁移脚本将无标签的 HMONet 网格、联合对比、生成缓存、检查点、训练日志和 TensorBoard 归到 `v1`，逐文件核验后清理重复副本。存在内容差异的历史文件保存在 `v1/history`。传统方法及其他模型的单方法目录和工况级共用摘要保留在参数目录。训练和 TensorBoard 时间采用 `YYYYMMDDHHMM`，同分钟出现多次训练时附加 `-02` 等序号。
+本地二维与三维同时迁移可省略 `--dimension 3`。该命令也支持把此前的 `<参数>/<run-tag>/HMONet/` 移到 `<参数>/HMONet/<run-tag>/`，也会把 `<参数>/<run-tag>/comparisons/` 移到 `<参数>/comparisons/<run-tag>/`。工况摘要继续使用 `<参数>/<run-tag>/results.json`，并更新其中的对比路径。迁移脚本将无标签的 HMONet 网格、联合对比、生成缓存、检查点、训练日志和 TensorBoard 归到 `v1`，逐文件核验后清理重复副本。存在内容差异的历史文件保存在 `v1/history`。传统方法及其他模型的单方法目录和工况级共用摘要保留在参数目录。训练和 TensorBoard 时间采用 `YYYYMMDDHHMM`，同分钟出现多次训练时附加 `-02` 等序号。
 
 上传代码本身不会移动服务器上的 `outputs`，也不会同步本地已生成的 `v2` 权重与评估。代码迁移后，`--evaluate-only --run-tag v1` 只使用 `v1` 的 HMONet 检查点。二维 ex11 e1 本地归档可另外用 `--import-ex11-e1 --seed 20261030` 导入，再用 `--hmonet-only --evaluate-only --run-tag v2` 补齐评估。
 

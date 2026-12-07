@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.utils.hmonet_runs import (
-    compact_training_timestamp, legacy_hmonet_run, legacy_training_timestamp,
+    compact_training_timestamp, legacy_hmonet_run, legacy_training_timestamp, validate_run_tag,
 )
 from src.utils.paths import portable_project_path
 
@@ -42,17 +42,25 @@ def update_case_record(path, case, tag):
     record = json.loads(path.read_text(encoding="utf-8-sig"))
 
     def update(item):
-        if not isinstance(item, dict) or item.get("hmonet_run_tag"):
+        if not isinstance(item, dict):
             return False
-        if "HMONet" not in (item.get("requested_methods") or item.get("method_order", [])):
+        previous_tag = item.get("hmonet_run_tag")
+        if previous_tag != tag and (previous_tag or not contains_hmonet(item)):
             return False
+        changed = previous_tag != tag
         comparison = item.get("comparison_directory")
         if comparison:
-            relative = str(comparison).replace(chr(92), "/").partition("/comparisons/")[2]
-            if relative and (case / tag / "comparisons" / relative).is_dir():
-                item["comparison_directory"] = portable_project_path(case / tag / "comparisons" / relative)
+            relative = Path(str(comparison).replace(chr(92), "/").partition("/comparisons/")[2])
+            if relative.parts and relative.parts[0] == tag:
+                relative = Path(*relative.parts[1:])
+            destination = case / "comparisons" / tag / relative
+            if relative.parts and not relative.is_absolute() and ".." not in relative.parts and destination.is_dir():
+                current = portable_project_path(destination)
+                if current != comparison:
+                    item["comparison_directory"] = current
+                    changed = True
         item["hmonet_run_tag"] = tag
-        return True
+        return changed
 
     records = record if isinstance(record, list) else [record]
     modified = [update(item) for item in records]
@@ -231,7 +239,8 @@ def hmonet_joint(group):
     if record.is_file():
         return contains_hmonet(json.loads(record.read_text(encoding="utf-8-sig")))
     # Some legacy figure groups have no saved per-comparison record.
-    return group.parent.parent.parent.name == "comparisons" and "H" in group.name.split("_")
+    slugs = set(group.name.split("_"))
+    return "H" in slugs and slugs <= {"TFI", "PDE", "M", "PI", "RM", "H", "QG"}
 
 
 def contains_hmonet_mesh(bundle):
@@ -278,6 +287,60 @@ def remove_duplicate_checkpoint_csv(dimension):
           f"{released:,} bytes released", flush=True)
 
 
+def migrate_hmonet_method_layout(case, results, counts):
+    """Move published HMONet artifacts without moving joint tag summaries."""
+    method_root = case / "HMONet"
+    for child in sorted(case.iterdir()):
+        source = child / "HMONet"
+        if not source.is_dir():
+            continue
+        try:
+            tag = validate_run_tag(child.name)
+        except ValueError:
+            continue
+        transfer_archive(
+            source, method_root / tag, results, child / "history/legacy/HMONet", counts,
+        )
+
+    legacy_stages = {"raw", "direct", "idw", "none", "inverse_distance"}
+    if not method_root.is_dir():
+        return
+    from src.models.mapping_modes import normalize_mapping_mode
+
+    for mapping in sorted(method_root.iterdir()):
+        if not mapping.is_dir():
+            continue
+        # A user label itself may match a mapping alias. Only folders with
+        # legacy projection stages at this level are untagged method outputs.
+        try:
+            normalize_mapping_mode({"RAP": "rational_affine", "CR": "coons_residual"}.get(mapping.name, mapping.name))
+        except ValueError:
+            continue
+        if not any(path.name in legacy_stages or path.is_file() for path in mapping.iterdir()):
+            continue
+        transfer_archive(
+            mapping, method_root / "v1" / mapping.name, results,
+            case / "v1/history/legacy/HMONet" / mapping.name, counts,
+        )
+
+
+def migrate_comparison_layout(case, results, counts):
+    """Keep tagged comparisons together while preserving their case records."""
+    comparison_root = case / "comparisons"
+    for child in sorted(case.iterdir()):
+        if not child.is_dir():
+            continue
+        try:
+            tag = validate_run_tag(child.name)
+        except ValueError:
+            continue
+        for source, target in (
+            (child / "comparisons", comparison_root / tag),
+            (child / "summary_comparisons", comparison_root / tag / "summary_comparisons"),
+        ):
+            transfer_archive(source, target, results, child / "history/legacy" / source.name, counts)
+
+
 def migrate_v1(dimension):
     """Consolidate legacy formal HMONet artefacts into v1."""
     from collections import Counter
@@ -316,7 +379,11 @@ def migrate_v1(dimension):
         target = leaf / "v1"
         comparisons = leaf / "comparisons"
         groups = [group for group in comparisons.glob("*/*/*") if group.is_dir() and hmonet_joint(group)]
-        if (leaf / "HMONet").is_dir() or groups:
+        # Older downloads may still need a v1 summary, but a freshly created
+        # HMONet/<tag> directory alone must not create a v1 result.
+        if groups or (leaf / "HMONet").is_dir() and not (target / "results.json").exists() and contains_hmonet(
+            json.loads((leaf / "results.json").read_text(encoding="utf-8-sig")) if (leaf / "results.json").is_file() else {}
+        ):
             for source in leaf.iterdir():
                 if source.is_file():
                     copy_missing(source, target / source.name)
@@ -325,15 +392,25 @@ def migrate_v1(dimension):
             relative = source.relative_to(leaf)
             transfer_archive(source, target / relative, results, target / "history/legacy" / relative, counts)
 
-        for source in (leaf / "HMONet", leaf / ".cache/HMONet", leaf / "summary_comparisons"):
+        migrate_hmonet_method_layout(leaf, results, counts)
+        for source in (leaf / ".cache/HMONet", leaf / "summary_comparisons"):
             archive(source)
         for group in groups:
             relative = group.relative_to(leaf)
             archive(group)
-            update_case_record(target / relative / "evaluation_result.json", leaf, "v1")
             empty_parents(group.parent, leaf)
-        for name in ("results.json", "evaluation_parameters.json", "evaluation_summary.json"):
-            update_case_record(target / name, leaf, "v1")
+        migrate_comparison_layout(leaf, results, counts)
+        for tagged_comparison in sorted(comparisons.iterdir() if comparisons.is_dir() else ()):
+            if not (leaf / tagged_comparison.name).is_dir():
+                continue
+            try:
+                tag = validate_run_tag(tagged_comparison.name)
+            except ValueError:
+                continue
+            for record in tagged_comparison.rglob("evaluation_result.json"):
+                update_case_record(record, leaf, tag)
+            for name in ("results.json", "evaluation_parameters.json", "evaluation_summary.json"):
+                update_case_record(leaf / tag / name, leaf, tag)
         for name in ("generated_meshes.npz", "generated_raw_model_meshes.npz"):
             bundle = leaf / name
             if contains_hmonet_mesh(bundle):

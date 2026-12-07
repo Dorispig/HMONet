@@ -164,4 +164,4 @@ python scripts/train/run_formal_batch.py --dimension 2 --hmonet-only --run-tag v
 python scripts/train/run_formal_batch.py --dimension 2 --hmonet-only --run-tag v2 --seed 20261030 --device cuda:0 --evaluate-only --dataset air_t_ext_1_500_41_41
 ```
 
-对照方法沿用工况目录下的 `TFI`、`PDE` 和模型目录。HMONet 单方法网格、联合评估和对比图写入该工况的 `<run-tag>/`。六方法对比复用匹配的单方法网格与质量，已有工况缺少指定边界后处理结果时，应先给对应方法单独补评。批量命令使用配置中的默认规模和参数，`--dataset` 可重复传入，`--dry-run` 可预览任务。
+对照方法沿用工况目录下的 `TFI`、`PDE` 和模型目录。HMONet 单方法网格与质量写入该工况的 `HMONet/<run-tag>/`，联合对比写入该工况的 `comparisons/<run-tag>/`，工况摘要写入 `<run-tag>/results.json`。六方法对比复用匹配的单方法网格与质量，已有工况缺少指定边界后处理结果时，应先给对应方法单独补评。批量命令使用配置中的默认规模和参数，`--dataset` 可重复传入，`--dry-run` 可预览任务。

@@ -194,9 +194,14 @@ def report_formal_dry_run_paths(args, train_extra, evaluate_extra, paths, cases,
         )
     ) or {}
     seed = int(_command_option(train_extra, "--seed", configured.get("training", {}).get("seed", 0)))
-    mappings = configured.get("model", {}).get("hmonet", {}).get(
-        "hmonet_mapping_mode", "CCAP"
-    )
+    mappings = _command_option(train_extra, "--hmonet-mapping-mode") or configured.get(
+        "model", {}
+    ).get("hmonet", {}).get("hmonet_mapping_mode", "CCAP")
+    result_tag = _command_option(evaluate_extra, "--hmonet-run-tag")
+    from src.models.mapping_modes import mapping_mode_path_name, normalize_mapping_mode
+
+    mapping = normalize_mapping_mode(mappings, allow_both=True)
+    method_mapping = mapping_mode_path_name(mapping) if mapping != "both" else "CCAP"
     model_names = {
         "hmonet": "HMONet", "qghmonet": "QG-HMONet",
         "meshonet": "MeshONet", "pimeshonet": "PI-MeshONet", "resmetamesh": "ResMetaMesh",
@@ -211,10 +216,14 @@ def report_formal_dry_run_paths(args, train_extra, evaluate_extra, paths, cases,
             for value in _formal_value_list(
                 evaluate_extra, case.get("values", [])
             ):
-                candidates.append((
-                    "formal evaluation root",
-                    evaluation_root / dataset_name / grid / f"{value:g}" / (_command_option(evaluate_extra, "--hmonet-run-tag") or ""),
-                ))
+                case_root = evaluation_root / dataset_name / grid / f"{value:g}"
+                candidates.append(("formal evaluation summary", case_root / (result_tag or "")))
+                if result_tag:
+                    candidates.append(("formal evaluation comparison", case_root / "comparisons" / result_tag))
+                    candidates.append((
+                        "formal HMONet method directory",
+                        case_root / "HMONet" / result_tag / method_mapping / "raw",
+                    ))
         for model in models:
             display = model_names.get(model, model)
             mapping = mappings if model in {"hmonet", "qghmonet"} else None
@@ -233,6 +242,13 @@ def report_formal_dry_run_paths(args, train_extra, evaluate_extra, paths, cases,
                 ROOT / "outputs/gpu_queue/formal" / dataset_name / "_".join(models)
                 / f"seed_{seed}" / args.run_tag / "train_evaluate.log",
             ))
+    for kind, label in (
+        ("formal HMONet method directory", "HMONet method"),
+        ("formal evaluation comparison", "evaluation comparison"),
+    ):
+        example = next((path for category, path in candidates if category == kind), None)
+        if example is not None:
+            print(f"[dry-run paths] {label} example: {example}", flush=True)
     warnings = [
         (
             category,
@@ -792,7 +808,9 @@ def promote_worker_evaluation_caches(
                     continue
                 target_analysis = target_case_root / relative_analysis
                 if hmonet_run_tag and relative_analysis.parts[0] in {"HMONet", "HMONet_PDE_refined"}:
-                    target_analysis = target_case_root / hmonet_run_tag / relative_analysis
+                    target_analysis = (
+                        target_case_root / "HMONet" / hmonet_run_tag
+                    ).joinpath(*relative_analysis.parts[1:])
                 source_signature = _analysis_signature(source_analysis)
                 key = (str(target_analysis.resolve()).lower(), source_signature)
                 if key in seen_analyses:
