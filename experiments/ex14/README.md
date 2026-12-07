@@ -13,7 +13,7 @@ python scripts/experiments/run.py ex14 all --device cuda:0 --tag v1
 
 可追加 `--dry-run` 预检数据和路径，或用 `--gpus 0 1` 替换 `--device cuda:0`，按模型并行派发。使用 `--seed` 指定随机种子，`--grids` 和 `--values` 可覆盖默认评估工况。需要重训时加 `--force-train`，需要重新生成评估时加 `--force`。
 
-产物在 `experiments/ex14/r/<tag>/seed_<seed>/`，含训练日志、检查点、网格、联合比较、内部坐标 MSE（相对 PDE 参考解）、网格质量和生成耗时。ResMetaMesh 的生成总时间包含逐形状适配，耗时文件同时记录阶段信息。若某个几何的适配失败，对应分辨率的错误会写入该工况的 `ResMetaMesh/raw/adaptation_failure.json`，其余评估工况继续运行，最后统一报告失败。
+训练日志、检查点及 TensorBoard 分别保存在 `experiments/ex14/{training,checkpoints,tensorboard}/seed_<seed>/<tag>/2D/<dataset>/`。评估位于 `experiments/ex14/eval/seed_<seed>/<tag>/2D/<dataset>/<grid>/<value>/`，工况内共享参考网格并保存联合比较、内部坐标 MSE（相对 PDE 参考解）、网格质量和耗时。报告写入 `experiments/ex14/reports/seed_<seed>/<tag>/`，队列日志写入 `experiments/ex14/queue_logs/seed_<seed>/<tag>/`。ResMetaMesh 的生成总时间包含逐形状适配，耗时文件同时记录阶段信息。若某个几何的适配失败，对应分辨率的错误会写入该工况的 `ResMetaMesh/raw/adaptation_failure.json`，其余评估工况继续运行，最后统一报告失败。
 
 ## 批量运行五个补充数据集
 
@@ -33,7 +33,7 @@ python scripts/experiments/run.py ex14 all --batch --device cuda:0 --tag v1
 查看 ex14 的 TensorBoard 时，`--logdir` 指向运行目录下的 `tensorboard` 子目录：
 
 ```bash
-tensorboard --logdir experiments/ex14/r/v1/seed_20261030/tensorboard --port 6006
+tensorboard --logdir experiments/ex14/tensorboard/seed_20261030/v1 --port 6006
 ```
 
-事件文件保存在 `tensorboard/2D/`，训练目录保存 CSV、汇总及指标图。
+该目录下的 `2D/` 保存事件文件，训练目录保存 CSV、汇总及指标图。

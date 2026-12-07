@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.data.mesh.sampling import boundary_indices
 from src.evaluation.artifacts import read_json, write_json
 from src.evaluation.mesh_provider import canonical_method
@@ -57,13 +58,13 @@ def grid_shape(text):
 def load_case(root, method_names, name, shape, value):
     tag = "x".join(map(str, shape))
     leaf = root / name / tag / f"{value:g}"
-    path = leaf / "generated_meshes.npz"
-    metadata = read_json(leaf / "results.json", {})
+    path = formal_hmonet_artifact(leaf, "generated_meshes.npz")
+    metadata = read_json(path.parent / "results.json", {})
     with np.load(path) as bundle:
         if "TFI" not in bundle or "PDE_Winslow" not in bundle:
             raise ValueError(f"Expected both traditional boundary references in {path}")
         mesh = {key: bundle[key] for key in {"TFI", "PDE_Winslow", *method_names} if key in bundle}
-    raw_path = leaf / "generated_raw_model_meshes.npz"
+    raw_path = formal_hmonet_artifact(leaf, "generated_raw_model_meshes.npz")
     raw = {}
     if raw_path.is_file():
         with np.load(raw_path) as bundle:

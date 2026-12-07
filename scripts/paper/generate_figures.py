@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 sys.path.insert(0,str(ROOT))
 
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.evaluation.quality_output import quality_plot_style
 
 from src.utils.visualize import plot_quad_mesh_colored_smooth
@@ -68,7 +69,7 @@ def read_case(key):
 
     for name,folder in METHODS:
 
-        p=base/folder/'grid_quality'
+        p=(formal_hmonet_artifact(base, folder) if name == 'HMONet' else base / folder) / 'grid_quality'
 
         with np.load(p/'mesh_data.npz') as m, np.load(p/'quality_data.npz') as q:
 
@@ -433,7 +434,7 @@ def refinement(output, *, angle_limits=None, label_extrema=False, case='air_t'):
     panels = []
     for n in (101, 201, 401, 801):
         base = high_resolution if n == 801 else archive
-        path = base / f"{n}x{n}" / value / "HMONet/CCAP/raw/mesh.npy"
+        path = formal_hmonet_artifact(base / f"{n}x{n}" / value, "HMONet/CCAP/raw/mesh.npy")
         points = np.load(path).reshape(n, n, 2)
         fields, mesh = quad_quality_fields(points.reshape(-1, 2), n, n, ["max_angle"])
         cells = mesh.vertices[mesh.faces]

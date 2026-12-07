@@ -138,3 +138,22 @@ python scripts/train/train_evaluate.py --dimension 3 --dataset bad_a_ext_2_500_2
 ```
 
 单卡 `--evaluate-only` 复用已有检查点。ResMetaMesh 默认使用 `final.pt`，其余模型使用 `best.pt`。若存在多个兼容检查点，当前入口按检查点父目录名、文件修改时间选择最新候选。这里的 `--seed` 和 `--run-tag` 不用于筛选检查点。
+
+
+## HMONet 多配置正式实验
+
+`v1` 使用完整系数，`v2` 使用仅几何系数，映射在本维度的 `train.yaml` 中配置。新标签可用 `--projection-coefficient-mode full|geometry_only|location_only` 指定训练架构。已完成且训练配置匹配的同标签权重直接复用。每套需要保留的配置或随机种子使用独立标签，同一标签、工况和方法组合的评估对应同一个输出位置。
+
+默认九个数据集只训练或复用 HMONet，并生成六方法联合对比：
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 3 --hmonet-only --run-tag v2 --seed 20261030 --gpus 0 1 2 3
+```
+
+仅补某一个数据集的评估：
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 3 --hmonet-only --run-tag v2 --seed 20261030 --gpus 0 1 2 3 --evaluate-only --dataset cah_t_ext_2_500_21_21_11
+```
+
+对照方法沿用工况目录下的 `TFI`、`PDE` 和模型目录。HMONet 单方法网格、联合评估和对比图写入该工况的 `<run-tag>/`。六方法对比复用匹配的单方法网格与质量，已有工况缺少指定边界后处理结果时，应先给对应方法单独补评。批量命令使用配置中的默认规模和参数，`--dataset` 可重复传入，`--dry-run` 可预览任务。

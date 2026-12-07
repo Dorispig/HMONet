@@ -8,7 +8,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from summarize_3d_archive import KEYS, METHODS, RESULTS, ROOT, VIEWS, case_figure, mesh_at, read_json
+from summarize_3d_archive import formal_hmonet_artifact, KEYS, METHODS, RESULTS, ROOT, VIEWS, case_figure, mesh_at, read_json
 
 REPORT = ROOT / "outputs/reports/3D/paper_archive_current"
 NAMES = dict(zip(METHODS, ("TFI", "PDE", "MeshONet", "PI-MeshONet", "ResMetaMesh", "HMONet")))
@@ -35,7 +35,7 @@ def border(mesh):
 def timings(folder, mode):
     part = "H_raw__M_raw" if mode == "raw" else f"H_raw__M_{mode}__PI_{mode}"
     for group in ("TFI_PDE_M_PI_H_RM", "TFI_PDE_M_PI_H"):
-        file = folder / "comparisons/CCAP" / part / group / "paper_timing_table.csv"
+        file = formal_hmonet_artifact(folder, f"comparisons/CCAP/{part}/{group}/paper_timing_table.csv")
         if file.is_file() and file.stat().st_size:
             with file.open(encoding="utf-8-sig", newline="") as stream:
                 return {r["Method"]: (float(r["Grid generation time (s)"]),
@@ -117,7 +117,7 @@ def main():
                 times = {mode: timings(folder, mode) for mode in ("raw","direct","idw")}
                 for index, (method, r) in enumerate(methods.items()):
                     assert not r["missing"], (dataset, grid, value, method, r["missing"])
-                    path = folder / METHODS[method]
+                    path = formal_hmonet_artifact(folder, METHODS[method]) if method == "HMONet" else folder / METHODS[method]
                     raw = path.parent / "raw" if method in REPAIR else path
                     err = np.linalg.norm(border(mesh_at(raw, shape))-ref, axis=1)
                     name = NAMES[method]

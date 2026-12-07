@@ -38,6 +38,9 @@ from src.engine.training_comparison import (
     completed_training_runs,
     ensure_training_comparison_in_dataset,
 )
+from src.utils.hmonet_runs import (
+    compact_training_timestamp, legacy_hmonet_run, legacy_training_timestamp, validate_run_tag,
+)
 from src.utils.config_validation import remove_deprecated_projection_config
 from src.utils.paths import portable_project_path, resolve_project_path
 from src.utils.progress import in_gpu_queue, short_metric_name
@@ -393,6 +396,11 @@ def prepare_pimeshonet_training_config(config, args, shape):
     return config
 
 
+def tagged_hmonet_directory(folder, args, name):
+    tag = getattr(args, "hmonet_run_tag", None)
+    return folder / validate_run_tag(tag) if name == "hmonet" and tag else folder
+
+
 def checkpoint_directory(args, config, name, dimension, run_id=None):
     """Follow the dataset/model/mapping/date-and-minute hierarchy."""
     root = Path(getattr(args, "checkpoint_root", "outputs/checkpoints"))
@@ -416,7 +424,10 @@ def checkpoint_directory(args, config, name, dimension, run_id=None):
             )
         )
         folder = folder / mapping_mode_path_name(mapping)
-    return folder / (run_id or datetime.now().strftime("%Y%m%d_%H%M"))
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    if name == "hmonet" and getattr(args, "hmonet_run_tag", None):
+        timestamp = compact_training_timestamp(timestamp)
+    return tagged_hmonet_directory(folder, args, name) / (run_id or timestamp)
 
 
 def _matches_saved_settings(requested, saved):
@@ -459,6 +470,10 @@ def reuse_completed_training(config, name, dataset_path, mode, args, dimension, 
     for key in ("device", "tensorboard_enabled", "plateau_log_interval", "save_best_immediately", "stop_file_enabled"):
         requested["training"].pop(key, None)
     for directory, summary in candidates:
+        tag = getattr(args, "hmonet_run_tag", None)
+        if name == "hmonet" and tag and directory.parent.name != tag:
+            if tag != "v1" or not legacy_hmonet_run(directory):
+                continue
         try:
             saved = json.loads((directory / "config.json").read_text(encoding="utf-8-sig"))
             saved_dataset = saved["datasets"][mode]
@@ -471,7 +486,14 @@ def reuse_completed_training(config, name, dataset_path, mode, args, dimension, 
             for selection in ("best", "final"):
                 key = f"{selection}_checkpoint"
                 candidates = [checkpoint / f"{selection}.pt"]
-                if summary.get(key):
+                if name == "hmonet" and tag:
+                    # Imported training and TensorBoard folders may have been
+                    # shortened while their existing checkpoint paths stayed fixed.
+                    old_id = legacy_training_timestamp(directory.name)
+                    candidates.append(checkpoint.parent / old_id / f"{selection}.pt")
+                    if tag == "v1":
+                        candidates.append(checkpoint.parent.parent / old_id / f"{selection}.pt")
+                if summary.get(key) and (name != "hmonet" or not tag):
                     candidates.append(resolve_project_path(summary[key]))
                 found = next(
                     (path for path in candidates if path.is_file() and path.stat().st_size),
@@ -507,10 +529,10 @@ def reuse_completed_training(config, name, dataset_path, mode, args, dimension, 
     return None
 
 
-def finish_dataset_training_comparisons(dataset_runs, dimension):
+def finish_dataset_training_comparisons(dataset_runs, dimension, *, hmonet_run_tag=None):
     for dataset_root, selected_runs in dataset_runs.items():
         comparison = ensure_training_comparison_in_dataset(
-            dataset_root, dimension, selected_runs=selected_runs
+            dataset_root, dimension, selected_runs=selected_runs, hmonet_run_tag=hmonet_run_tag
         )
         missing = comparison["missing_models"]
         message = (
@@ -524,9 +546,10 @@ def tensorboard_mirror_directory(args, config, mode, name, dimension, run_id):
     """Place the single TensorBoard log under the sibling tensorboard root."""
     checkpoint_root = Path(getattr(args, "checkpoint_root", "outputs/checkpoints"))
     dataset = getattr(args, "dataset_name", "dataset")
+    tensorboard_root = getattr(args, "tensorboard_root", None)
+    root = Path(tensorboard_root) if tensorboard_root else checkpoint_root.parent / "tensorboard"
     folder = (
-        checkpoint_root.parent
-        / "tensorboard"
+        root
         / dimension
         / dataset
         / ({"pimeshonet": "PI-MeshONet", "qghmonet": "QG-HMONet", "resmetamesh": "ResMetaMesh"}.get(name, name))
@@ -537,7 +560,7 @@ def tensorboard_mirror_directory(args, config, mode, name, dimension, run_id):
                 "hmonet_mapping_mode", RATIONAL_AFFINE
             )
         )
-    return folder / run_id
+    return tagged_hmonet_directory(folder, args, name) / run_id
 
 
 def config_archive_directory(args, config, name, run_id):
@@ -562,7 +585,7 @@ def config_archive_directory(args, config, name, run_id):
                 "hmonet_mapping_mode", RATIONAL_AFFINE
             )
         )
-    return directory / run_id
+    return tagged_hmonet_directory(directory, args, name) / run_id
 
 
 def save_training_snapshot(directory, config, dataset_path, mode):
@@ -585,6 +608,9 @@ def create_run_directories(args, config, mode, name, dimension):
     fresh run never reuses an existing TensorBoard event directory.
     """
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    tagged_hmonet = name == "hmonet" and getattr(args, "hmonet_run_tag", None)
+    if tagged_hmonet:
+        timestamp = compact_training_timestamp(timestamp)
     flat_root = getattr(args, "flat_run_root", None)
     if flat_root:
         root = Path(flat_root)
@@ -611,6 +637,7 @@ def create_run_directories(args, config, mode, name, dimension):
             )
         )
         output_parent = output_parent / mapping_mode_path_name(mapping)
+    output_parent = tagged_hmonet_directory(output_parent, args, name)
     checkpoint_parent = checkpoint_directory(
         args, config, name, dimension, run_id=timestamp
     ).parent
@@ -624,7 +651,8 @@ def create_run_directories(args, config, mode, name, dimension):
         mirror_parent.mkdir(parents=True, exist_ok=True)
     sequence = 1
     while True:
-        run_id = timestamp if sequence == 1 else f"{timestamp}_{sequence:02d}"
+        separator = "-" if tagged_hmonet else "_"
+        run_id = timestamp if sequence == 1 else f"{timestamp}{separator}{sequence:02d}"
         sequence += 1
         output = output_parent / run_id
         checkpoint = checkpoint_parent / run_id
@@ -1888,12 +1916,12 @@ class TrainingState:
             (directory / "training_summary.json").write_text(
                 json.dumps(summary, indent=2), encoding="utf-8"
             )
-            with (directory / "training_summary.csv").open(
-                "w", newline="", encoding="utf-8"
-            ) as stream:
-                writer = csv.writer(stream)
-                writer.writerow(summary.keys())
-                writer.writerow(summary.values())
+        with (self.output / "training_summary.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as stream:
+            writer = csv.writer(stream)
+            writer.writerow(summary.keys())
+            writer.writerow(summary.values())
         metadata = {
             "model": self.name,
             "physics_training": (

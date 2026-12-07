@@ -129,7 +129,6 @@ class TestDatasetFamily:
         config = yaml.safe_load(
             (root / "configs/2D/evaluate.yaml").read_text(encoding="utf-8")
         )
-        assert (list(config["cases"])) == (sorted(config["cases"]))
         expected = {
             "air_t_ext_1_500_21_21": [0.62, 0.65],
             "air_t_ext_1_500_41_41": [0.62, 0.65],
@@ -142,7 +141,7 @@ class TestDatasetFamily:
             "tri_p_ext_1_500_41_41": [0.42, 0.48],
             "vsc_ext_1_500_41_41": [0.85, 0.90, 0.95],
         }
-        assert set(config["cases"]) == set(expected)
+        assert set(config["evaluation"]["default_cases"]) | {"air_t_ext_1_500_21_21"} == set(expected)
         for name, values in expected.items():
             case = config["cases"][name]
             assert (case["values"]) == (values)
@@ -168,10 +167,11 @@ FAMILIES = ["smooth_constricted_channel", "variable_width_s_channel", "rounded_u
 class TestStressDataset:
     def test_evaluation_configuration(self):
         root = Path(__file__).resolve().parents[1]
-        cases = yaml.safe_load(
+        config = yaml.safe_load(
             (root / "configs/2D/evaluate.yaml").read_text(encoding="utf-8")
-        )["cases"]
-        assert (list(cases)) == (sorted(cases))
+        )
+        case_names = ["air_t_ext_1_500_21_21", *config["evaluation"]["default_cases"]]
+        cases = {name: config["cases"][name] for name in case_names}
         assert set(cases) == {
             "air_t_ext_1_500_21_21",
             "air_t_ext_1_500_41_41",

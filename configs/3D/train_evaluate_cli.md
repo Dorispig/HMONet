@@ -15,7 +15,7 @@
 | `--models` | 空格分隔模型名，如 `hmonet meshonet pimeshonet`。 |
 | `--grids` | 评估网格形状列表。当前默认 `41x41x11 81x81x11`；纯数字 `21 31` 才自动展开为 `21×21×21`、`31×31×31`。 |
 | `--values` | 空格分隔物理参数值，如 `0.02 0.34`。 |
-| `--run-tag` | 可读的运行标记，建议写 `v1`。 |
+| `--run-tag` | HMONet 正式检查点和评估目录的标签，默认 `v1`（完整系数），`v2` 为仅几何系数。 |
 
 模型为 `hmonet`、`meshonet`、`pimeshonet`、`qghmonet`；`both`、`pi`、`all` 的含义与二维一致。
 
@@ -159,3 +159,22 @@ ResMetaMesh 直接使用现有参数边界。训练用 Adam 学习主干和逐�
 `python scripts/train/run_formal_batch.py --dimension 3` 一次处理各自配置的九个默认外推数据集。追加 `--gpus 0 1 2 3` 按完整数据集动态调度。详见[临时命令](formal_external_commands.md#一次性训练并评估全部九个数据集)。
 
 当前 ResMetaMesh 的 TFI 基底、差分、网络修正、损失、适配和网格输出均采用 float32，网络修正项的坐标导数使用自动微分。传统 TFI 与 PDE-Winslow 参考计算独立。默认逐几何 L-BFGS 适配 200 步，LoRA rank 为 2，学习率 1，无线搜索。旧预训练 checkpoint 可用于仅评估，报告时应注明预训练版本与适配精度。
+
+
+## HMONet 多配置正式实验
+
+`v1` 使用完整系数，`v2` 使用仅几何系数，映射在本维度的 `train.yaml` 中配置。新标签可用 `--projection-coefficient-mode full|geometry_only|location_only` 指定训练架构。已完成且训练配置匹配的同标签权重直接复用。每套需要保留的配置或随机种子使用独立标签，同一标签、工况和方法组合的评估对应同一个输出位置。
+
+默认九个数据集只训练或复用 HMONet，并生成六方法联合对比：
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 3 --hmonet-only --run-tag v2 --seed 20261030 --gpus 0 1 2 3
+```
+
+仅补某一个数据集的评估：
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 3 --hmonet-only --run-tag v2 --seed 20261030 --gpus 0 1 2 3 --evaluate-only --dataset cah_t_ext_2_500_21_21_11
+```
+
+对照方法沿用工况目录下的 `TFI`、`PDE` 和模型目录。HMONet 单方法网格、联合评估和对比图写入该工况的 `<run-tag>/`。六方法对比复用匹配的单方法网格与质量，已有工况缺少指定边界后处理结果时，应先给对应方法单独补评。批量命令使用配置中的默认规模和参数，`--dataset` 可重复传入，`--dry-run` 可预览任务。

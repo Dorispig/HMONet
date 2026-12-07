@@ -51,10 +51,10 @@ def curve(ax, history, column, model, *, label=None, running_best=False):
     ax.grid(alpha=0.22, which="major")
 
 
-def training_report(run, destination):
+def training_report(training_root, destination):
     histories, summaries = {}, {}
     for model, folder in zip(MODELS, ("hmonet/CCAP", "ResMetaMesh")):
-        base = run / "training" / "2D" / DATASET / folder
+        base = training_root / DATASET / folder
         candidates = sorted(base.glob("*/training_summary.json"))
         if len(candidates) != 1:
             raise ValueError(f"Expected one training run for {model}: {candidates}")
@@ -156,10 +156,10 @@ def draw_grid(ax, grid, bad, boundary, window, local):
     ax.set_axis_off()
 
 
-def evaluation_report(run, destination):
+def evaluation_report(evaluation_root, destination):
     rows = []
     for size, depth in JOBS:
-        case = run / "results" / "2D" / DATASET / f"{size}x{size}" / depth
+        case = evaluation_root / DATASET / f"{size}x{size}" / depth
         record = load_json(case / "results.json")
         if set(record["method_order"]) != set(METHODS):
             raise ValueError(f"Missing methods in {case}")
@@ -245,11 +245,12 @@ def main():
     parser.add_argument("--tag", default="v1")
     parser.add_argument("--seed", default=20261030, type=int)
     args = parser.parse_args()
-    run = ROOT / "experiments" / "ex14" / "r" / args.tag / f"seed_{args.seed}"
-    destination = run / "report"
-    destination.mkdir(exist_ok=True)
-    training_report(run, destination)
-    evaluation_report(run, destination)
+    root = ROOT / "experiments" / "ex14"
+    scope = Path(f"seed_{args.seed}") / args.tag
+    destination = root / "reports" / scope / "report"
+    destination.mkdir(parents=True, exist_ok=True)
+    training_report(root / "training" / scope / "2D", destination)
+    evaluation_report(root / "eval" / scope / "2D", destination)
     print(destination)
 
 

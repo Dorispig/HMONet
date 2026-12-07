@@ -22,6 +22,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.data.mesh.topology import QuadMeshXY
 from src.evaluation.method_order import ordered_methods
 from src.evaluation.quality_output import (
@@ -437,7 +438,7 @@ def main():
         )
         return
 
-    comparisons = args.parameter_dir.resolve() / "comparisons"
+    comparisons = formal_hmonet_artifact(args.parameter_dir.resolve(), "comparisons")
     directories = sorted(
         {
             path.parent

@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import sys
 
 import matplotlib
 matplotlib.use("Agg")
@@ -15,6 +16,11 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.utils.hmonet_runs import formal_hmonet_artifact
+
 RESULTS = ROOT / "outputs/results/3D"
 KEYS = ("cah_t", "swb_a", "run_e", "teb_b", "srt_r", "lad_a", "bad_a", "sad_c", "tbp_a")
 TITLES = ("Airfoil extrusion", "Contracting block", "Rounded U-notch extrusion",
@@ -149,7 +155,7 @@ def case_figure(case, shape, view, output, *, blank_missing=False, single_column
     sections = {}
     missing = {}
     for model, subpath in METHODS.items():
-        folder = case / subpath
+        folder = formal_hmonet_artifact(case, subpath) if model == "HMONet" else case / subpath
         if not available(folder / "mesh.npy") and model in ("MeshONet", "PI-MeshONet"):
             folder = case / model / "raw"
             title = f"{model} (raw)"
@@ -251,7 +257,7 @@ def case_figure(case, shape, view, output, *, blank_missing=False, single_column
 
 def collect_case(folder, shape):
     results = read_json(folder / "results.json")
-    direct_root = folder / "comparisons/CCAP/H_raw__M_direct__PI_direct"
+    direct_root = formal_hmonet_artifact(folder, "comparisons/CCAP/H_raw__M_direct__PI_direct")
     candidates = [direct_root / name for name in ("TFI_PDE_M_PI_H_RM", "TFI_PDE_M_PI_H")]
     mode_results = next((p for p in candidates if available(p / "paper_timing_table.csv")), candidates[0])
     direct_quality = read_json(mode_results / "grid_quality/quality_summary.json").get("methods", {})
@@ -263,8 +269,8 @@ def collect_case(folder, shape):
                             for r in csv.DictReader(stream) if r["Boundary post-processing time (s)"]}
     rows = {}
     for method, subfolder in METHODS.items():
-        target = folder / subfolder
-        raw = folder / (subfolder.replace("/direct", "/raw"))
+        target = formal_hmonet_artifact(folder, subfolder) if method == "HMONet" else folder / subfolder
+        raw = target if method == "HMONet" else folder / subfolder.replace("/direct", "/raw")
         timing_key = "PDE_Winslow" if method == "PDE-Winslow" else method
         timing = results.get("timings", {}).get(timing_key, {})
         quality = read_json(target / "grid_quality/quality_summary.json")

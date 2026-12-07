@@ -17,15 +17,16 @@ from src.utils.gpu_queue import GpuTask, parse_gpu_ids, run_gpu_queue
 METHODS = "tfi,pde,meshonet,pimeshonet,hmonet,resmetamesh"
 
 
-def resmetamesh_comparison_command(dimension, dataset, config_path, config, checkpoint, device_args):
+def resmetamesh_comparison_command(dimension, dataset, config_path, config, checkpoint, device_args, *, run_tag="v1"):
     from scripts.train.train_evaluate import existing_evaluation_commands
 
     [command] = existing_evaluation_commands(
-        dimension, [dataset], config_path, config, (), "best", METHODS.rsplit(",", 1)[0]
+        dimension, [dataset], config_path, config, (), "best", METHODS.rsplit(",", 1)[0], run_tag=run_tag,
     )
     command[command.index("--methods") + 1] = METHODS
     return [
         *command, "--resmetamesh-checkpoint", str(checkpoint),
+        "--hmonet-run-tag", run_tag, "--shared-formal-methods",
         "--analysis-only", "--no-skip-missing-checkpoints", *device_args,
     ]
 
@@ -65,7 +66,7 @@ def run_resmetamesh_case(dimension, dataset, seed, run_tag, device, config_path,
     print(f"[{dataset}] Six-method comparison from saved meshes", flush=True)
     evaluate = import_module(f"scripts.evaluate.evaluate_{dimension}d")
     comparison_args = resmetamesh_comparison_command(
-        dimension, dataset, config_path, config, checkpoint, device_args
+        dimension, dataset, config_path, config, checkpoint, device_args, run_tag=run_tag,
     )
     if adaptation_error is None:
         evaluate.main(comparison_args)
@@ -137,7 +138,7 @@ def resume_checkpoint(dataset, archived, explicit):
     )
 
 
-def resume_resmetamesh_case(dataset, device, config_path, config, *, explicit_checkpoint=None, dry_run=False):
+def resume_resmetamesh_case(dataset, device, config_path, config, *, explicit_checkpoint=None, dry_run=False, run_tag="v1"):
     """Reuse archived meshes first, then adapt and compare only the needed cases."""
     from scripts.evaluate.evaluation_common import (
         EvaluationTasksFailed, _evaluation_root, method_directory, run_evaluation,
@@ -274,7 +275,7 @@ def resume_resmetamesh_case(dataset, device, config_path, config, *, explicit_ch
     successful = targets - failed_jobs(failures)
     if successful:
         print(f"[{dataset}] Six-method comparison from saved meshes", flush=True)
-        command = resmetamesh_comparison_command(3, dataset, config_path, config, checkpoint, device_args)
+        command = resmetamesh_comparison_command(3, dataset, config_path, config, checkpoint, device_args, run_tag=run_tag)
         comparisons, comparison_failures = run(command, successful)
         failures.extend(comparison_failures)
         records.extend(comparisons)
@@ -289,7 +290,9 @@ def main(argv=None):
     devices = parser.add_mutually_exclusive_group()
     devices.add_argument("--device", default=None)
     devices.add_argument("--gpus", nargs="+")
-    parser.add_argument(
+    models = parser.add_mutually_exclusive_group()
+    models.add_argument("--hmonet-only", action="store_true", help="Train or evaluate tagged HMONet; reuse the other five formal methods.")
+    models.add_argument(
         "--resmetamesh-only", action="store_true",
         help="Train only ResMetaMesh and compare with five existing method results.",
     )
@@ -301,14 +304,18 @@ def main(argv=None):
         "--resmetamesh-checkpoints", type=Path, metavar="JSON",
         help="Map dataset names to final.pt paths for evaluation-only resume.",
     )
+    parser.add_argument("--dataset", action="append", help="Restrict the batch to named default cases; repeat to select more than one.")
+    parser.add_argument("--projection-coefficient-mode", choices=("full", "geometry_only", "location_only"))
     parser.add_argument("--worker-dataset", help=argparse.SUPPRESS)
     parser.add_argument("--seed", type=int, default=20261030)
     parser.add_argument("--run-tag", default="v1")
     parser.add_argument("--dry-run", action="store_true",
                         help="List tasks without opening datasets or starting training.")
     args = parser.parse_args(argv)
-    if args.evaluate_only and (args.dimension != 3 or not args.resmetamesh_only):
-        parser.error("--evaluate-only requires --dimension 3 --resmetamesh-only")
+    if args.evaluate_only and not (args.hmonet_only or (args.dimension == 3 and args.resmetamesh_only)):
+        parser.error("--evaluate-only requires --hmonet-only or 3-D --resmetamesh-only")
+    if args.projection_coefficient_mode and args.resmetamesh_only:
+        parser.error("--projection-coefficient-mode requires HMONet training")
     if args.resmetamesh_checkpoints and not args.evaluate_only:
         parser.error("--resmetamesh-checkpoints requires --evaluate-only")
     checkpoints = {}
@@ -328,6 +335,11 @@ def main(argv=None):
     datasets = config["evaluation"]["default_cases"]
     if not datasets or len(set(datasets)) != len(datasets):
         raise ValueError(f"{config_path}: expected a nonempty list of unique default cases")
+    if args.dataset is not None:
+        invalid = set(args.dataset) - set(datasets)
+        if invalid:
+            parser.error(f"Unknown default dataset(s): {', '.join(sorted(invalid))}")
+        datasets = list(dict.fromkeys(args.dataset))
     if args.worker_dataset is not None:
         if (not args.resmetamesh_only or args.gpus
                 or args.worker_dataset not in datasets
@@ -337,7 +349,7 @@ def main(argv=None):
         if args.evaluate_only:
             return resume_resmetamesh_case(
                 args.worker_dataset, args.device, config_path, config,
-                explicit_checkpoint=checkpoints.get(args.worker_dataset),
+                explicit_checkpoint=checkpoints.get(args.worker_dataset), run_tag=args.run_tag,
             )
         return run_resmetamesh_case(
             args.dimension, args.worker_dataset, args.seed, args.run_tag,
@@ -351,9 +363,11 @@ def main(argv=None):
         command = [
             sys.executable, "-u", "scripts/train/train_evaluate.py",
             "--dimension", str(args.dimension), "--dataset", dataset,
-            "--models", "formal-four", "--evaluate-methods", METHODS,
+            "--models", "hmonet" if args.hmonet_only else "formal-four", "--evaluate-methods", METHODS,
             "--seed", str(args.seed), "--run-tag", args.run_tag,
         ]
+        if args.projection_coefficient_mode:
+            command += ["--projection-coefficient-mode", args.projection_coefficient_mode]
         if args.resmetamesh_only:
             command = [
                 sys.executable, "-u", "scripts/train/run_formal_batch.py",
@@ -369,7 +383,7 @@ def main(argv=None):
             command += ["--device", "cuda:0" if args.gpus else args.device]
         commands[dataset] = command
 
-    if args.evaluate_only and args.dry_run:
+    if args.resmetamesh_only and args.evaluate_only and args.dry_run:
         failed = []
         for dataset in datasets:
             print(f"[{dataset}] ResMetaMesh 续评预检", flush=True)
@@ -377,7 +391,7 @@ def main(argv=None):
                 status = resume_resmetamesh_case(
                     dataset, args.device or ("cuda:0" if args.gpus else None),
                     config_path, config, explicit_checkpoint=checkpoints.get(dataset),
-                    dry_run=True,
+                    dry_run=True, run_tag=args.run_tag,
                 )
                 if status:
                     failed.append(dataset)
@@ -392,7 +406,7 @@ def main(argv=None):
     if args.gpus:
         log_root = ROOT / "outputs/gpu_queue/formal" / (
             Path(dimension) / "resmetamesh"
-            if args.resmetamesh_only else Path("batch") / dimension
+            if args.resmetamesh_only else Path("batch") / dimension / ("hmonet" if args.hmonet_only else "all")
         ) / f"seed_{args.seed}" / args.run_tag
         if args.evaluate_only:
             log_root /= "resume"

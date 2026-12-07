@@ -7,7 +7,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import shutil
 import sys
 import traceback
@@ -31,19 +30,15 @@ from src.utils.run_status import log_error, print_completion_summary
 
 
 # Keep formal queue-log paths within the actual budget of the running host.
-FORMAL_RUN_TAG_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 FORMAL_SYSTEM_PATH_LIMIT = 260 if os.name == "nt" else 4096
 FORMAL_PATH_LIMIT = int(FORMAL_SYSTEM_PATH_LIMIT * 0.9)
 
 
 def validate_formal_run_tag(value: str) -> str:
     """Validate the user-visible tag used in formal multi-GPU output paths."""
-    value = str(value).strip()
-    if not FORMAL_RUN_TAG_PATTERN.fullmatch(value):
-        raise ValueError(
-            "--run-tag must use letters, digits, '.', '_' or '-', and begin with a letter or digit"
-        )
-    return value
+    from src.utils.hmonet_runs import validate_run_tag
+
+    return validate_run_tag(str(value).strip())
 
 
 def _formal_shape_names(value, fallback):
@@ -218,14 +213,16 @@ def report_formal_dry_run_paths(args, train_extra, evaluate_extra, paths, cases,
             ):
                 candidates.append((
                     "formal evaluation root",
-                    evaluation_root / dataset_name / grid / f"{value:g}",
+                    evaluation_root / dataset_name / grid / f"{value:g}" / (_command_option(evaluate_extra, "--hmonet-run-tag") or ""),
                 ))
         for model in models:
             display = model_names.get(model, model)
             mapping = mappings if model in {"hmonet", "qghmonet"} else None
-            training = train_root / dataset_name / display
+            training = train_root / dataset_name / ("hmonet" if model == "hmonet" else display)
             if mapping:
                 training /= str(mapping)
+            if model == "hmonet" and _command_option(train_extra, "--hmonet-run-tag"):
+                training /= args.run_tag
             candidates.append((
                 "formal training",
                 training,
@@ -352,16 +349,18 @@ _EVALUATION_METHOD_NAMES = {
 }
 
 
-def _find_existing_checkpoint(dimension, dataset_name, method, mapping, checkpoint):
+def _find_existing_checkpoint(dimension, dataset_name, method, mapping, checkpoint, run_tag="v1"):
     """Resolve one compatible saved best/final checkpoint for evaluate-only."""
     from src.models.mapping_modes import normalize_mapping_mode
 
     root = ROOT / f"outputs/checkpoints/{dimension}D" / dataset_name
+    from src.utils.hmonet_runs import compact_training_timestamp, matches_hmonet_tag
+
     filename = f"{checkpoint}.pt"
     candidates = []
     for path in root.rglob(filename):
         parts = path.relative_to(root).parts
-        if method not in parts:
+        if method not in parts or (method == "HMONet" and not matches_hmonet_tag(path.parent, run_tag)):
             continue
         if method in {"HMONet", "QG-HMONet"}:
             wanted = normalize_mapping_mode(mapping)
@@ -376,7 +375,11 @@ def _find_existing_checkpoint(dimension, dataset_name, method, mapping, checkpoi
         candidates.append(path)
     if not candidates:
         return None
-    return max(candidates, key=lambda path: (path.parent.name, path.stat().st_mtime_ns))
+    return max(candidates, key=lambda path: (
+        method == "HMONet" and path.parent.parent.name == run_tag,
+        compact_training_timestamp(path.parent.name) if method == "HMONet" else path.parent.name,
+        path.stat().st_mtime_ns,
+    ))
 
 
 def existing_evaluation_commands(
@@ -387,6 +390,7 @@ def existing_evaluation_commands(
     models,
     checkpoint,
     evaluate_methods=None,
+    *, run_tag="v1",
 ):
     """Build pinned evaluations from existing formal checkpoints.
 
@@ -409,12 +413,12 @@ def existing_evaluation_commands(
                 continue
             kind = checkpoint_kind(method, checkpoint)
             path = _find_existing_checkpoint(
-                dimension, name, method, mapping, kind
+                dimension, name, method, mapping, kind, run_tag
             )
             if path is None:
                 raise FileNotFoundError(
                     f"No compatible {kind}.pt for {method}/{mapping}: "
-                    f"outputs/checkpoints/{dimension}D/{name}"
+                    f"outputs/checkpoints/{dimension}D/{name} (HMONet run tag: {run_tag})"
                 )
             command += [f"--{alias}-checkpoint", str(path.resolve())]
             if alias == "hmonet":
@@ -699,7 +703,7 @@ def _analysis_signature(directory: Path):
 
 
 def promote_worker_evaluation_caches(
-    dimension: int, staging_roots, canonical_root: Path, *, scoped_case_roots=False
+    dimension: int, staging_roots, canonical_root: Path, *, scoped_case_roots=False, hmonet_run_tag=None
 ):
     """Publish matching per-method worker artifacts for the final comparison.
 
@@ -757,6 +761,8 @@ def promote_worker_evaluation_caches(
                 source_cache = source_metadata.parent
                 relative_cache = source_cache.relative_to(source_cache_root)
                 target_cache = target_cache_root / relative_cache
+                if hmonet_run_tag and relative_cache.parts[0] == "HMONet":
+                    target_cache = target_case_root / hmonet_run_tag / ".cache" / relative_cache
                 key = (str(target_cache.resolve()).lower(), _cache_signature(source_cache))
                 if key in seen_caches:
                     reused += 1
@@ -785,6 +791,8 @@ def promote_worker_evaluation_caches(
                 if relative_analysis.parts[0] in {".cache", "comparisons"}:
                     continue
                 target_analysis = target_case_root / relative_analysis
+                if hmonet_run_tag and relative_analysis.parts[0] in {"HMONet", "HMONet_PDE_refined"}:
+                    target_analysis = target_case_root / hmonet_run_tag / relative_analysis
                 source_signature = _analysis_signature(source_analysis)
                 key = (str(target_analysis.resolve()).lower(), source_signature)
                 if key in seen_analyses:
@@ -1011,6 +1019,8 @@ def _queued_formal_run(
                 str(train_config),
                 "--evaluate-config",
                 str(evaluation_config),
+                "--run-tag",
+                args.run_tag,
                 "--checkpoint",
                 worker_checkpoint,
                 "--train-args",
@@ -1089,7 +1099,10 @@ def _queued_formal_run(
             dataset_runs.setdefault(dataset_root, {})[summary["model"]] = Path(
                 summary["training_output_dir"]
             ).resolve()
-        finish_dataset_training_comparisons(dataset_runs, args.dimension)
+        finish_dataset_training_comparisons(
+            dataset_runs, args.dimension,
+            hmonet_run_tag=_command_option(train_extra, "--hmonet-run-tag"),
+        )
         # Publish the immutable generation artifacts from private worker roots
         # before one canonical multi-model comparison.  The evaluator then
         # cache-hits HMONet/MeshONet/PI-MeshONet/TFI/PDE meshes and performs
@@ -1099,6 +1112,7 @@ def _queued_formal_run(
             [record["metadata"]["staging_root"] for record in task_records if record["status"] == "completed"],
             _formal_evaluation_root(args.dimension, evaluate_extra),
             scoped_case_roots=True,
+            hmonet_run_tag=_command_option(evaluate_extra, "--hmonet-run-tag"),
         )
         evaluate = importlib.import_module(f"scripts.evaluate.evaluate_{args.dimension}d")
         consolidated_evaluate_extra = _without_value_options(
@@ -1253,6 +1267,8 @@ def _queued_formal_evaluation(
                 str(path),
                 "--models",
                 model,
+                "--run-tag",
+                args.run_tag,
                 "--checkpoint",
                 worker_checkpoint,
                 "--evaluate-only",
@@ -1332,6 +1348,7 @@ def _queued_formal_evaluation(
             completed_roots,
             _formal_evaluation_root(args.dimension, evaluate_extra),
             scoped_case_roots=True,
+            hmonet_run_tag=_command_option(evaluate_extra, "--hmonet-run-tag"),
         )
         evaluate = importlib.import_module(f"scripts.evaluate.evaluate_{args.dimension}d")
         consolidated_evaluate_extra = _without_value_options(evaluate_extra, {"--device"})
@@ -1347,7 +1364,7 @@ def _queued_formal_evaluation(
                 evaluate_config,
                 models,
                 args.checkpoint,
-                selected_methods,
+                selected_methods, run_tag=args.run_tag,
             ):
                 records.append(evaluate.main(command + consolidated_evaluate_extra))
             consolidation = "completed"
@@ -1471,9 +1488,11 @@ def main(argv=None):
         "--run-tag",
         "--tag",
         dest="run_tag",
-        default="default",
-        help="Readable queue-log run tag (default: default).",
+        default="v1",
+        help="HMONet output and checkpoint namespace (default: v1).",
     )
+    parser.add_argument("--projection-coefficient-mode", choices=("full", "geometry_only", "location_only"),
+                        help="Override the HMONet training profile for the selected run tag.")
     parser.add_argument(
         "--train-args", default="", help="Quoted training CLI overrides"
     )
@@ -1582,6 +1601,8 @@ def main(argv=None):
         ("--lr", args.lr),
     ):
         _append_simple_option(parser, train_extra, option, value, source=option)
+    if args.device is not None and not _option_present(evaluate_extra, "--device"):
+        evaluate_extra += ["--device", args.device]
     _append_simple_option(
         parser, evaluate_extra, "--grids", args.grids, source="--grids"
     )
@@ -1687,6 +1708,24 @@ def main(argv=None):
     if overrides.model is None:
         train_extra += ["--model", choice]
     trained = set(parse_model_selection(choice))
+    default_training_root = ROOT / f"outputs/training/{args.dimension}D"
+    training_root = Path(_command_option(train_extra, "--output-root", default_training_root)).resolve()
+    formal_training = training_root == default_training_root
+    if formal_training and not _option_present(train_extra, "--hmonet-run-tag"):
+        train_extra += ["--hmonet-run-tag", args.run_tag]
+    if "hmonet" in trained:
+        mode = args.projection_coefficient_mode
+        if formal_training and mode is None and not _option_present(train_extra, "--projection-coefficient-mode"):
+            mode = config.get("hmonet_run_profiles", {}).get(args.run_tag)
+        _append_simple_option(parser, train_extra, "--projection-coefficient-mode", mode,
+                              source="--projection-coefficient-mode")
+    methods = set(selected or trained)
+    evaluation_root = _formal_evaluation_root(args.dimension, evaluate_extra).resolve()
+    formal_evaluation = evaluation_root == ROOT / f"outputs/results/{args.dimension}D"
+    if formal_evaluation and "hmonet" in methods and not _option_present(evaluate_extra, "--hmonet-run-tag"):
+        evaluate_extra += ["--hmonet-run-tag", args.run_tag]
+    if formal_evaluation and trained == {"hmonet"} and not _option_present(evaluate_extra, "--shared-formal-methods"):
+        evaluate_extra += ["--shared-formal-methods"]
     # Explicit evaluation methods may include an already trained model. Models
     # trained in this invocation are pinned to their new checkpoints; other
     # requested models are resolved by the evaluator from existing checkpoints.
@@ -1781,7 +1820,7 @@ def main(argv=None):
             evaluation_config,
             sorted(trained),
             args.checkpoint,
-            selected,
+            selected, run_tag=args.run_tag,
         )
         evaluate_only_extra = _keep_uncompacted_evaluation_outputs(evaluate_extra)
         print(

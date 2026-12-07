@@ -63,6 +63,8 @@ DEFAULTS = dict(
     # ``case_root`` is an internal queue layout: output_root already names
     # one <dimension>/<dataset>/<model>/<seed>/<tag> scope.
     output_layout="standard",
+    reference_results_root=None,
+    require_reference_results=False,
     reuse_generated_results=True,
     reuse_analysis_results=True,
     save_plots=True,
@@ -240,6 +242,14 @@ def build_parser(dimension):
             ),
         )
     parser.add_argument("--output-root")
+    parser.add_argument("--hmonet-run-tag")
+    parser.add_argument("--shared-formal-methods", action="store_true", default=None, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--reference-results-root",
+        help="Read matching TFI/Winslow reference meshes from this formal results root.",
+    )
+    parser.add_argument("--require-reference-results", action="store_true", default=None,
+                        help="Fail a case when its requested reference is unavailable.")
     parser.add_argument(
         "--output-layout",
         choices=["standard", "case_root"],
@@ -339,10 +349,23 @@ def evaluation_options(config, case, args):
         "pimeshonet_checkpoint",
         "resmetamesh_checkpoint",
         "checkpoint",
+        "hmonet_run_tag",
+        "shared_formal_methods",
     ):
         value = getattr(args, key, None)
         if value is not None:
             result[key] = value
+    if result.get("hmonet_run_tag"):
+        from src.utils.hmonet_runs import validate_run_tag
+
+        result["hmonet_run_tag"] = validate_run_tag(result["hmonet_run_tag"])
+    if result["require_reference_results"] and not result["reference_results_root"]:
+        raise ValueError("--require-reference-results needs --reference-results-root")
+    if result["reference_results_root"]:
+        reference_root = resolve_path(result["reference_results_root"]).resolve()
+        destination = resolve_path(result["output_root"]).resolve()
+        if destination.is_relative_to(reference_root):
+            raise ValueError("--output-root must be outside --reference-results-root")
     # The CLI spelling intentionally uses ``--quality-plots`` while the
     # configuration spelling is ``quality_plot_metrics``.  This cannot be
     # handled by the generic loop above, because argparse stores the former as
@@ -391,6 +414,25 @@ def evaluation_options(config, case, args):
         result["methods"] = [m for m in result["methods"] if m != "TFI"]
     if not result["methods"]:
         raise ValueError("At least one evaluation method must remain selected")
+    # Standalone formal evaluations use the default tag as well.
+    formal_root = ROOT / "outputs/results"
+    if ("HMONet" in result["methods"] and result["output_layout"] == "standard"
+            and resolve_path(result["output_root"]).resolve() in {formal_root, formal_root / f"{args.dimension}D"}):
+        from src.utils.hmonet_runs import formal_checkpoint_tag
+        from src.utils.paths import resolve_project_path
+
+        explicit = result.get("hmonet_checkpoint") or result.get("checkpoint")
+        paths = explicit.values() if isinstance(explicit, dict) else (explicit,)
+        tags = {
+            formal_checkpoint_tag(resolve_project_path(path), ROOT) for path in paths if path
+        } - {None}
+        if len(tags) > 1:
+            raise ValueError("HMONet checkpoints from different run tags require separate formal evaluations.")
+        checkpoint_tag = next(iter(tags), None)
+        requested_tag = result.get("hmonet_run_tag")
+        if requested_tag and checkpoint_tag and requested_tag != checkpoint_tag:
+            raise ValueError(f"HMONet checkpoint belongs to {checkpoint_tag!r}, but the output tag is {requested_tag!r}.")
+        result["hmonet_run_tag"] = requested_tag or checkpoint_tag or "v1"
     removed = {"hmonet_geometry_mode", "inference_cuda_graph"}.intersection(result)
     if removed:
         raise ValueError(

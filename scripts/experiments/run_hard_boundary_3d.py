@@ -55,8 +55,8 @@ def _run(command, *, dry_run):
         subprocess.run(command, cwd=ROOT, check=True)
 
 
-def _row(root, shape, value, summary):
-    leaf = root / "eval" / shape / f"{value:g}"
+def _row(root, evaluation_root, shape, value, summary):
+    leaf = evaluation_root / shape / f"{value:g}"
     record = _json(leaf / "results.json")
     if not {"PDE_Winslow", "HMONet"} <= record["metrics"].keys():
         raise ValueError("Missing HMONet or Winslow volume quality.")
@@ -85,7 +85,7 @@ def _row(root, shape, value, summary):
     }
 
 
-def _write_reports(home, rows, failures):
+def _write_reports(home, rows, failures, *, raise_on_failure=True):
     home.mkdir(parents=True, exist_ok=True)
     if rows:
         # Update the requested groups while keeping earlier seeds or variants.
@@ -102,7 +102,7 @@ def _write_reports(home, rows, failures):
             writer.writerows(rows)
         print(f"Comparison: {output}", flush=True)
     _write_json(home / "failures.json", failures)
-    if failures:
+    if failures and raise_on_failure:
         raise SystemExit(f"{len(failures)} failed records. See {home / 'failures.json'}.")
 
 
@@ -134,7 +134,7 @@ def _run_queued(args, gpu_ids, home, selected):
                         variant, *common, "--seed", str(seed), "--worker-result", str(result),
                     ],
                     log_relative_path=(
-                        Path(args.dataset) / args.tag / str(seed) / variant / f"{phase}.log"
+                        Path(args.dataset) / variant / f"seed_{seed}" / args.tag / f"{phase}.log"
                     ),
                     metadata={"dataset": args.dataset, "seed": seed, "variant": variant},
                 ))
@@ -212,7 +212,8 @@ def main(argv=None):
     values = [float(value) for value in case["values"]]
     selected = VARIANTS if not args.variants or "all" in args.variants else args.variants
     selected = dict.fromkeys(selected)
-    home = ROOT / "experiments/ex13/r" / args.dataset / args.tag
+    experiment_root = ROOT / "experiments/ex13"
+    home = experiment_root / "comparisons" / args.dataset / args.tag
     if args.queue_terminal_interval < 1:
         parser.error("--queue-terminal-interval must be positive.")
     if args.gpus:
@@ -227,7 +228,8 @@ def main(argv=None):
     for seed in args.seed:
         for variant in selected:
             mapping = VARIANTS[variant]
-            root = home / str(seed) / variant
+            root = experiment_root / variant / args.dataset / f"seed_{seed}" / args.tag
+            evaluation_root = experiment_root / "eval" / args.dataset / f"seed_{seed}" / args.tag / variant
             request = {
                 "dataset": args.dataset, "seed": seed, "mapping": mapping,
                 "epochs": args.epochs, "formal_train_config_sha256": train_hash,
@@ -248,7 +250,7 @@ def main(argv=None):
                 "--values", *[f"{value:g}" for value in values],
                 "--hmonet-checkpoint", str(checkpoint), "--hmonet-mapping-mode", mapping,
                 "--hmonet-boundary-projection", "none", "--device", args.device,
-                "--output-root", str(root / "eval"), "--output-layout", "case_root",
+                "--output-root", str(evaluation_root), "--output-layout", "case_root",
                 "--no-compact-outputs", "--volume-evaluation", "--middle-sections", "z_mid",
             ]
             if args.dry_run:
@@ -290,7 +292,7 @@ def main(argv=None):
                 for value in values:
                     row = {**base, "grid": shape, "value": value}
                     try:
-                        row.update(_row(root, shape, value, summary))
+                        row.update(_row(root, evaluation_root, shape, value, summary))
                     except (OSError, ValueError, KeyError) as error:
                         row.update(status="failed", error=str(error))
                         failures.append(row)

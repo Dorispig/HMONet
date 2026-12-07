@@ -3,8 +3,14 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.utils.hmonet_runs import formal_hmonet_artifact
+
 METHODS = {
     "TFI": "TFI",
     "PDE": "PDE",
@@ -44,7 +50,8 @@ def main():
                 base = ROOT / "outputs/results/2D" / f"{key}_ext_1_500_41_41" / f"{n}x{n}" / value
                 cells = []
                 for method, subdir in METHODS.items():
-                    intersection, concave, other = classify(base / subdir / "grid_quality/invalid_cells.json")
+                    method_dir = formal_hmonet_artifact(base, subdir) if subdir.startswith("HMONet/") else base / subdir
+                    intersection, concave, other = classify(method_dir / "grid_quality/invalid_cells.json")
                     total = intersection + concave + other
                     records.append((key, value, n, method, intersection, concave, other, total))
                     cells.append(f"{intersection:,}/{concave:,}/{other:,}" if total else "0")

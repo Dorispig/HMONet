@@ -10,7 +10,7 @@ import numpy as np
 import yaml
 
 from build_3d_results import timings
-from summarize_3d_archive import KEYS, RESULTS, ROOT, read_json
+from summarize_3d_archive import formal_hmonet_artifact, KEYS, RESULTS, ROOT, read_json
 
 DATA = ROOT / "paper/IEEE/supplement_data"
 FAMILIES = {
@@ -101,7 +101,7 @@ def case_rows(spec):
             name = "PDE" if method == "PDE_Winslow" else method
             modes = ("raw", "direct", "idw") if method in REPAIR else ("raw",)
             for mode in modes:
-                method_dir = folder / subpath
+                method_dir = formal_hmonet_artifact(folder, subpath) if method == "HMONet" else folder / subpath
                 if method in REPAIR:
                     method_dir /= mode
                 mesh = np.load(method_dir / "mesh.npy").astype(np.float64).reshape(shape_with_coord)
@@ -148,7 +148,7 @@ def write_coverage_rows():
         for grid, value in product(spec["grid_shapes"], spec["values"]):
             case = dataset / "x".join(map(str, grid)) / f"{value:g}"
             for index, (method, subpath) in enumerate(METHODS.items()):
-                folder = case / subpath
+                folder = formal_hmonet_artifact(case, subpath) if method == "HMONet" else case / subpath
                 if method in REPAIR:
                     folder /= "direct"
                 quality = read_json(folder / "grid_quality/quality_summary.json")

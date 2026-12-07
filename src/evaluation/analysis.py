@@ -235,7 +235,9 @@ def save_method(directory, method, points, shape, options, *, exact_boundary_geo
     return quality
 
 
-def save_sections(directory, meshes, shape, options, exact_boundary_geometry=None):
+def save_sections(
+    directory, meshes, shape, options, exact_boundary_geometry=None, *, section_quality_dirs=None,
+):
     """Intrinsic 3-D section metrics, drawn with the same axes as local views."""
     section_names = middle_section_names(options.get("middle_sections", "z_mid"))
     if not section_names:
@@ -257,10 +259,20 @@ def save_sections(directory, meshes, shape, options, exact_boundary_geometry=Non
             target, context="Evaluation 3-D section directory"
         )
         coordinates = {m: sections[m][section_name] for m in meshes}
-        fields = {
-            m: surface_quad_quality_fields(s, metrics=selected) if selected else {}
-            for m, s in coordinates.items()
-        }
+        fields = {}
+        for method, section in coordinates.items():
+            folder = (section_quality_dirs or {}).get(method)
+            if folder is not None and selected:
+                saved_section = Path(folder) / "boundary_faces" / section_name
+                try:
+                    archived_points = np.load(saved_section / "mesh.npy", allow_pickle=False)
+                    with np.load(saved_section / "quality_data.npz", allow_pickle=False) as archive:
+                        if np.array_equal(archived_points, section) and all(key in archive for key in selected):
+                            fields[method] = {key: archive[key] for key in selected}
+                            continue
+                except (OSError, ValueError):
+                    pass
+            fields[method] = surface_quad_quality_fields(section, metrics=selected) if selected else {}
         summaries = {m: summarize_fields(f) for m, f in fields.items()}
         all_summaries[section_name] = summaries
         if selected:
@@ -511,7 +523,8 @@ def plot_volumes(directory, meshes, fields, shape, options):
 
 
 def save_comparison(
-    directory, meshes, qualities, shape, metadata, options, exact_boundary_geometry=None
+    directory, meshes, qualities, shape, metadata, options, exact_boundary_geometry=None,
+    *, section_quality_dirs=None,
 ):
     """Compare available methods in the fixed TFI/PDE/MeshONet/HMONet order."""
     meshes = {name: meshes[name] for name in ordered_methods(meshes)}
@@ -535,6 +548,7 @@ def save_comparison(
                 shape,
                 options,
                 exact_boundary_geometry=exact_boundary_geometry,
+                section_quality_dirs=section_quality_dirs,
             )
             if plot_enabled(options) and options.get("volume_evaluation", True):
                 plot_volumes(directory, meshes, {m: {} for m in meshes}, shape, options)
@@ -621,6 +635,7 @@ def save_comparison(
             shape,
             options,
             exact_boundary_geometry=exact_boundary_geometry,
+            section_quality_dirs=section_quality_dirs,
         )
         if plot_enabled(options):
             volume_plot_metrics = selected_quality_plot_metrics(options, 3)

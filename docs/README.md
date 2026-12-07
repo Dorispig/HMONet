@@ -1,6 +1,6 @@
 # HMONet 文档索引
 
-第一次运行从[根目录 README](../README.md#从零复现九类外推数据集与正式实验)开始。下面列出源码树中的全部 **58 份 Markdown 说明**，包括历史规划、贡献模板及边界定义。实验生成的报告、日志和结果文件属于产物，不列入使用说明。
+第一次运行从[根目录 README](../README.md#从零复现九类外推数据集与正式实验)开始。下面索引主要复现文档、历史规划、贡献模板和边界定义。实验生成的报告、日志和结果文件属于产物，不列入使用说明。
 
 ## 内容重叠与维护位置
 
@@ -14,6 +14,7 @@
 | 文件 | 内容 |
 | --- | --- |
 | [2D_PAPER_EXPERIMENT_PLAN.md](../2D_PAPER_EXPERIMENT_PLAN.md) | 论文实验的早期研究规划与评价问题 |
+| [AGENTS.md](../AGENTS.md) | 项目自动化与服务器归档指引 |
 | [CHANGELOG.md](../CHANGELOG.md) | 版本变更记录 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 开发、测试和科研变更的提交约定 |
 | [HMONET_TRAINING_ARCHITECTURE.md](../HMONET_TRAINING_ARCHITECTURE.md) | HMONet 结构、映射和训练实现 |
@@ -23,6 +24,8 @@
 | [docs/dataset_generation.md](../docs/dataset_generation.md) | 生成机制、数据格式、版本和几何表示 |
 | [docs/downstream_poisson_2d.md](../docs/downstream_poisson_2d.md) | 制造解 Poisson 下游验证命令和输出 |
 | [docs/environment.md](../docs/environment.md) | 依赖、平台、GPU 与仓库同步 |
+| [docs/formal_hmonet_runs.md](formal_hmonet_runs.md) | 正式 HMONet 标签、目录结构和服务器迁移 |
+| [docs/downstream_poisson_3d.md](downstream_poisson_3d.md) | 三维制造解 Poisson 验证 |
 | [docs/evaluation_system.md](../docs/evaluation_system.md) | 评估流程、指标、质量图与输出结构 |
 | [docs/known_limitations.md](../docs/known_limitations.md) | 几何、模型和评估限制 |
 | [docs/reproducibility.md](../docs/reproducibility.md) | 科研归档、指纹、检查点与评估身份 |
@@ -62,6 +65,8 @@
 | [experiments/ex10/README.md](../experiments/ex10/README.md) | 原始与归一化 PDE 残差消融 |
 | [experiments/ex11/README.md](../experiments/ex11/README.md) | CCAP 几何与位置系数分解消融 |
 | [experiments/ex12/README.md](../experiments/ex12/README.md) | 均匀采样点数量与训练成本消融 |
+| [experiments/ex13/README.md](../experiments/ex13/README.md) | 三维 CCAP 与 TFI 加残差对照 |
+| [experiments/ex14/README.md](../experiments/ex14/README.md) | 少样本 HMONet 与 ResMetaMesh 对照 |
 | [scripts/paper/README.md](../scripts/paper/README.md) | 论文图片生成与齿形失败案例对照 |
 | [scripts/visualize/README.md](../scripts/visualize/README.md) | 网格、局部图及论文对比绘图工具 |
 | [src/numerics/traditional/README.md](../src/numerics/traditional/README.md) | TFI、Winslow 等传统数值实现 |

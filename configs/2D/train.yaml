@@ -21,6 +21,11 @@ grid:  # 二维训练网格尺寸
 # 网络结构
 # =============================================================================
 
+# Formal HMONet profiles selected by train_evaluate.py --run-tag.
+hmonet_run_profiles:
+  v1: full
+  v2: geometry_only
+
 model:  # 模型与网络结构配置
   # 可写单个模型、逗号分隔的任意组合，或快捷别名 both、pi、all。
   # 例如 meshonet,pimeshonet；both = HMONet + MeshONet；pi = PI-MeshONet；all = 四个模型。

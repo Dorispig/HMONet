@@ -203,6 +203,9 @@ def build_parser():
         default=500,
         help="Print one complete queued epoch summary every N epochs.",
     )
+    parser.add_argument("--standalone", action="store_true")
+    parser.add_argument("--parallel-datasets", action="store_true",
+                        help="Let idle GPUs claim tasks from later datasets.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--train-only", action="store_true")
     parser.add_argument("--evaluate-only", action="store_true")
@@ -231,6 +234,8 @@ def _forward_common_arguments(args, ablation: str) -> list[str]:
         "--run-tag",
         args.run_tag,
     ]
+    if getattr(args, "experiment_set", None) == "ex11":
+        command += ["--experiment-set", args.experiment_set]
     for dataset in args.dataset or []:
         command += ["--dataset", dataset]
     if args.seeds:
@@ -257,6 +262,8 @@ def _forward_common_arguments(args, ablation: str) -> list[str]:
     ):
         if getattr(args, flag):
             command.append("--" + flag.replace("_", "-"))
+    if getattr(args, "standalone", False):
+        command.append("--standalone")
     return command
 
 
@@ -382,50 +389,54 @@ def _build_gpu_tasks(args, selected, datasets, seeds):
         if args.train_only
         else "evaluation.log" if args.evaluate_only else "train_evaluate.log"
     )
-    for ablation in selected:
+    pairs = (
+        [(dataset, ablation) for dataset in datasets for ablation in selected]
+        if getattr(args, "parallel_datasets", False)
+        else [(dataset, ablation) for ablation in selected for dataset in datasets]
+    )
+    for dataset, ablation in pairs:
         variants = _configured_variants(args, ablation)
-        for dataset in datasets:
-            for variant in variants:
-                for seed in seeds:
-                    worker_args = copy.copy(args)
-                    worker_args.dataset = [str(dataset)]
-                    worker_args.seeds = [int(seed)]
-                    worker_args.device = "cuda:0"
-                    worker_args.gpus = None
-                    dataset_path = run_ablation_2d.resolve_dataset(str(dataset))
-                    dataset_label = run_ablation_2d.dataset_name(dataset_path)
-                    fingerprint, _ = run_ablation_2d.effective_training_identity(
-                        worker_args, dataset_path, variant, int(seed)
+        for variant in variants:
+            for seed in seeds:
+                worker_args = copy.copy(args)
+                worker_args.dataset = [str(dataset)]
+                worker_args.seeds = [int(seed)]
+                worker_args.device = "cuda:0"
+                worker_args.gpus = None
+                dataset_path = run_ablation_2d.resolve_dataset(str(dataset))
+                dataset_label = run_ablation_2d.dataset_name(dataset_path)
+                fingerprint, _ = run_ablation_2d.effective_training_identity(
+                    worker_args, dataset_path, variant, int(seed)
+                )
+                command = [
+                    sys.executable,
+                    str(ROOT / "scripts/experiments/run_ablation_2d.py"),
+                    *_forward_common_arguments(worker_args, ablation),
+                    "--variants",
+                    variant.name,
+                    "--defer-finalization",
+                ]
+                metadata = _ablation_task_metadata(
+                    args, ablation, dataset_label, variant, int(seed)
+                )
+                metadata["training_fingerprint"] = fingerprint
+                tasks.append(
+                    GpuTask(
+                        name=_task_name(
+                            ablation, dataset_label, variant, int(seed)
+                        ),
+                        command=command,
+                        log_relative_path=(
+                            Path(dataset_label)
+                            / variant.name
+                            / f"seed_{seed}"
+                            / args.run_tag
+                            / phase_log_name
+                        ),
+                        clear_log_directory=True,
+                        metadata=metadata,
                     )
-                    command = [
-                        sys.executable,
-                        str(ROOT / "scripts/experiments/run_ablation_2d.py"),
-                        *_forward_common_arguments(worker_args, ablation),
-                        "--variants",
-                        variant.name,
-                        "--defer-finalization",
-                    ]
-                    metadata = _ablation_task_metadata(
-                        args, ablation, dataset_label, variant, int(seed)
-                    )
-                    metadata["training_fingerprint"] = fingerprint
-                    tasks.append(
-                        GpuTask(
-                            name=_task_name(
-                                ablation, dataset_label, variant, int(seed)
-                            ),
-                            command=command,
-                            log_relative_path=(
-                                Path(dataset_label)
-                                / variant.name
-                                / f"seed_{seed}"
-                                / args.run_tag
-                                / phase_log_name
-                            ),
-                            clear_log_directory=True,
-                            metadata=metadata,
-                        )
-                    )
+                )
     return tasks
 
 
@@ -437,7 +448,7 @@ def _run_dynamic_gpu_queue(args, selected, config):
     seeds = args.seeds or config.get("seeds", [])
     if not datasets or not seeds:
         raise ValueError("The GPU queue requires at least one dataset and one seed")
-    scopes = _dataset_scopes(args, config)
+    scopes = [args] if args.parallel_datasets else _dataset_scopes(args, config)
     dataset_first = len(scopes) > 1
     log_root = args.queue_log_root or args.experiment_root / "queue_logs"
     records = []
@@ -471,29 +482,42 @@ def _run_dynamic_gpu_queue(args, selected, config):
         )
         if queue_error is not None:
             break
-        if args.dry_run or any(record["status"] == "failed" for record in scoped_records):
+        if args.dry_run:
             continue
 
-        # Workers defer reporting. Reuse their outputs to publish this dataset
-        # before submitting the next dataset to the GPUs.
-        try:
-            for ablation in selected:
-                finalize_args = copy.copy(scope)
-                finalize_args.force = False
-                finalize_args.device = "cuda:0"
-                finalize_args.gpus = None
-                command = _forward_common_arguments(finalize_args, ablation)
-                print(f"\n=== Finalizing ablation: {ablation} ===", flush=True)
-                completed = run_ablation_2d.main(command)
-                finalize_records.append(
-                    {"ablation": ablation, "dataset": dataset, "run_count": len(completed)}
+        # Workers defer reporting. Finalize successful datasets individually,
+        # including when a single queue dispatches tasks from multiple datasets.
+        final_scopes = (
+            _dataset_scopes(args, config) if args.parallel_datasets else [scope]
+        )
+        for final_scope in final_scopes:
+            name = final_scope.dataset[0] if len(final_scope.dataset or []) == 1 else dataset
+            scoped = [
+                record for record in scoped_records
+                if name is None or record["metadata"]["dataset"] == name
+            ]
+            if not scoped or any(record["status"] != "completed" for record in scoped):
+                continue
+            try:
+                for ablation in selected:
+                    finalize_args = copy.copy(final_scope)
+                    finalize_args.force = False
+                    finalize_args.device = "cuda:0"
+                    finalize_args.gpus = None
+                    command = _forward_common_arguments(finalize_args, ablation)
+                    print(f"\n=== Finalizing ablation: {ablation} ===", flush=True)
+                    completed = run_ablation_2d.main(command)
+                    finalize_records.append(
+                        {"ablation": ablation, "dataset": name, "run_count": len(completed)}
+                    )
+            except Exception as error:
+                finalization_errors.append(
+                    {"dataset": name, "error": repr(error), "traceback": traceback.format_exc()}
                 )
-        except Exception as error:
-            finalization_errors.append(
-                {"dataset": dataset, "error": repr(error), "traceback": traceback.format_exc()}
-            )
-            if not args.continue_on_error:
-                break
+                if not args.continue_on_error:
+                    break
+        if finalization_errors and not args.continue_on_error:
+            break
 
     failed = any(record["status"] == "failed" for record in records)
     if args.dry_run and queue_error is None:
@@ -540,6 +564,8 @@ def main(argv=None):
     run_ablation_2d.validate_experiment_set_name(args.experiment_set)
     args.run_tag = run_ablation_2d.validate_run_tag(args.run_tag)
     suite_root = (ROOT / "experiments" / args.experiment_set).resolve()
+    if args.experiment_set == "ex11":
+        suite_root /= "2D"
     args.experiment_root = (args.experiment_root or suite_root).resolve()
     args.config = (args.config or suite_root / "configs/ablation_2d.yaml").resolve()
     if args.train_only and args.evaluate_only:
@@ -582,6 +608,8 @@ def main(argv=None):
     ).resolve()
     config = run_ablation_2d._load_yaml_mapping(args.config)
     run_ablation_2d.apply_suite_evaluation_grid_defaults(args, config)
+    if args.standalone and run_ablation_2d.BASELINE_ABLATION in selected:
+        raise ValueError("--standalone requires selecting variants without baseline")
     if args.gpus:
         # GPU-queue dry-runs do not enter the individual worker process, so
         # perform the same non-blocking portability preview here.

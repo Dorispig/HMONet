@@ -38,6 +38,7 @@ from src.evaluation.analysis import (
 from src.evaluation.local_views import run_local_views
 from src.evaluation.resmetamesh import ResMetaMeshAdaptationError
 from src.evaluation.retention import compact_evaluation_directory
+from src.evaluation.reference_meshes import read_reference_mesh
 from src.models.mapping_modes import mapping_mode_path_name
 from src.utils.quality_selection import quality_settings
 from src.utils.paths import (
@@ -56,6 +57,10 @@ _FINGERPRINT_OPTION_EXCLUSIONS = {
     "device",
     "output_root",
     "output_layout",
+    "reference_results_root",
+    "require_reference_results",
+    "hmonet_run_tag",
+    "shared_formal_methods",
     "save_plots",
     "save_png",
     "save_pdf",
@@ -93,6 +98,53 @@ def _evaluation_root(output_root, dimension, name, shape, tag, output_layout="st
     if output.name != f"{dimension}D":
         output /= f"{dimension}D"
     return output / name / "x".join(map(str, shape)) / tag
+
+
+def _job_root(dimension, name, shape, value, options, *, shared=False):
+    layout = options.get("output_layout", "standard")
+    root = _evaluation_root(options["output_root"], dimension, name, shape, value, layout)
+    run_tag = options.get("hmonet_run_tag")
+    if not shared and run_tag and layout == "standard" and "HMONet" in options["methods"]:
+        return root / run_tag
+    return root
+
+
+def _shared_network_result(root, method, mapping, shape, parameters, options, checkpoint):
+    """Read a matching published comparison input without changing its files."""
+    mode = "none" if method == "ResMetaMesh" else options[f"{method.lower().replace('-', '')}_boundary_projection"]
+    raw_dir = method_directory(root, method, mapping, "raw")
+    directory = method_directory(root, method, mapping, mode)
+    mesh_path = directory / "mesh.npy"
+    quality_dir = directory / "grid_quality"
+    if not mesh_path.is_file() or not (quality_dir / "quality_data.npz").is_file():
+        return None
+    archives = [
+        root / "results.json",
+        root / "v1/results.json",
+        raw_dir / "evaluation_result.json",
+        *root.glob("v1/comparisons/**/evaluation_result.json"),
+        *root.glob("comparisons/**/evaluation_result.json"),
+    ]
+    expected_checkpoint = _checkpoint_digest(checkpoint)
+    for path in archives:
+        record = read_json(path, {})
+        identity = record.get("evaluation_identity", {})
+        if (
+            record.get("grid_shape") != list(shape)
+            or digest(record.get("parameters")) != digest(parameters)
+            or identity.get("checkpoint_sha256", {}).get(method) != expected_checkpoint
+            or record.get("boundary_projection", {}).get(method, "none") != mode
+            or method not in record.get("timings", {})
+        ):
+            continue
+        if mode == "inverse_distance" and identity.get("evaluation", {}).get("inverse_distance_power") != options["inverse_distance_power"]:
+            continue
+        points = np.load(mesh_path, allow_pickle=False)
+        raw = points if mode == "none" else np.load(raw_dir / "mesh.npy", allow_pickle=False)
+        if any(mesh.shape != (int(np.prod(shape)), len(shape)) or not np.isfinite(mesh).all() for mesh in (points, raw)):
+            raise ValueError(f"Invalid shared evaluation mesh: {directory}")
+        return points, raw, dict(record["timings"][method], cache_hit=True), directory
+    return None
 
 
 def _write_evaluation_parameters_placeholder(root, *, dimension, name, shape, tag, options):
@@ -208,7 +260,7 @@ def evaluation_identity_from_record(record, options):
     }
 
 
-def _reusable_compact_record(root, fingerprint, options, *, announce=True):
+def _reusable_compact_record(root, current_identity, options, *, announce=True):
     """Return a matching top-level summary without requiring deleted caches."""
     if (
         not options.get("compact_outputs", False)
@@ -222,8 +274,7 @@ def _reusable_compact_record(root, fingerprint, options, *, announce=True):
     record = read_json(Path(root) / "results.json")
     if not record:
         return None
-    exact_match = record.get("evaluation_fingerprint") == fingerprint
-    current_identity = evaluation_identity_from_record(record, options)
+    exact_match = record.get("evaluation_fingerprint") == digest(current_identity)
     legacy_device_only_match = (
         not exact_match
         and isinstance(record.get("evaluation_identity"), dict)
@@ -335,7 +386,7 @@ def method_directory(root, method, mapping, projection=None):
 def save_generation_with_mesh(dimension, options):
     """Final 3-D outputs carry reuse information beside the published mesh."""
     return (
-        dimension == 3
+        (dimension == 3 or (options.get("hmonet_run_tag") and "HMONet" in options["methods"]))
         and options.get("output_layout", "standard") == "standard"
         and not options.get("compact_outputs", False)
     )
@@ -525,10 +576,21 @@ def evaluate_object(
 ):
     started = time.perf_counter()
     dimension = len(shape)
-    root = _evaluation_root(
-        options["output_root"], dimension, name, shape, tag,
-        options.get("output_layout", "standard"),
-    )
+    root = _job_root(dimension, name, shape, tag, options)
+    shared_root = _job_root(dimension, name, shape, tag, options, shared=True)
+    tagged = root != shared_root
+    shared_only = tagged and options.get("shared_formal_methods", False)
+    source_root = None
+    if options.get("reference_results_root"):
+        source_root = _evaluation_root(options["reference_results_root"], dimension, name, shape, tag)
+        if source_root.resolve() == root.resolve():
+            raise ValueError("The reference case and output case must use separate directories.")
+    if source_root is None and (tagged or options.get("shared_formal_methods")):
+        source_root = shared_root if tagged else _evaluation_root(
+            "outputs/results", dimension, name, shape, tag,
+        )
+        if source_root.resolve() == root.resolve():
+            source_root = None
     exact = sample_boundary(geometry, shape)
     ids = boundary_indices(shape)
     checkpoints, skipped, selected = _resolve_checkpoints(
@@ -559,7 +621,7 @@ def evaluate_object(
     )
     evaluation_fingerprint = digest(identity)
     reused_record = None if standalone_resmetamesh else _reusable_compact_record(
-        root, evaluation_fingerprint, options
+        root, identity, options
     )
     if reused_record is not None:
         return reused_record
@@ -567,41 +629,86 @@ def evaluate_object(
     meshes, raw_meshes, timings, signatures, directories = {}, {}, {}, {}, {}
     generation_sources = {}
     identical_raw_analyses = {}
+    reference_quality = {}
     error_records = []
     for method in selected:
-        cache = root / ".cache" / method_path_name(method)
+        method_root = root if method == "HMONet" else shared_root
+        generation_options = options
+        if shared_only and method != "HMONet":
+            generation_options = {**options, "force_regenerate": False, "force_reanalyze": False}
+        cache = method_root / ".cache" / method_path_name(method)
         method_mapping = selected_mapping(method, mapping, options)
         network = method in ("HMONet", "QG-HMONet", "MeshONet", "PI-MeshONet", "ResMetaMesh")
-        published = method_directory(root, method, method_mapping, "raw" if network else None)
+        published = method_directory(method_root, method, method_mapping, "raw" if network else None)
+        if shared_only and network and method != "HMONet":
+            archived = _shared_network_result(shared_root, method, method_mapping, shape, parameters, options, checkpoints[method])
+            if archived is not None:
+                points, raw, timing, directory = archived
+                meshes[method], raw_meshes[method], timings[method] = points, raw, timing
+                directories[method] = directory
+                signatures[method] = digest({"raw": array_digest(raw), "mesh": array_digest(points)})
+                reference_quality[method] = directory / "grid_quality"
+                for stage, mesh in (("raw", raw), ("postprocessed", points)):
+                    if stage == "postprocessed" and mesh is raw:
+                        continue
+                    summary, _ = boundary_error(mesh, exact, ids)
+                    error_records.append(dict(method=method, stage=stage, **summary))
+                print(f"  reuse shared {method}: {directory}", flush=True)
+                continue
+            failure = read_json(published / "adaptation_failure.json", {})
+            if method == "ResMetaMesh" and failure:
+                skipped.append({"method": method, "reason": "archived adaptation failed", "failure": failure})
+                continue
+            if (published / "mesh.npy").is_file():
+                raise ValueError(f"Shared {method} result is missing the requested projection or matching checkpoint: {published}")
         if method in ("HMONet", "QG-HMONet"):
             cache /= mapping_mode_path_name(method_mapping)
-        points, timing, source_signature = generate(
-            cache,
-            method,
-            geometry,
-            shape,
-            selected_mapping(method, mapping, options),
-            options,
-            checkpoints.get(method),
-            args.train_config,
-            version,
-            models,
-            published_directory=(
-                published
-                if keep_generation_with_mesh or method == "ResMetaMesh" or options["analysis_only"]
-                else None
-            ),
-        )
+        reference = None
+        if source_root is not None and method in {"TFI", "PDE_Winslow"}:
+            reference = read_reference_mesh(
+                source_root, method, name, shape, geometry, parameters, exact, ids, options,
+            )
+            if reference is None:
+                message = f"formal reference missing or incompatible for {method}: {source_root}"
+                if options.get("require_reference_results") or (shared_only and (published / "mesh.npy").is_file()):
+                    raise FileNotFoundError(message)
+                print(f"  {message}", flush=True)
+        if reference is not None:
+            points, timing, source_signature, quality_directory = reference
+            if quality_directory is not None:
+                reference_quality[method] = quality_directory
+            elif shared_only:
+                # A compatible shared mesh can still lack the requested quality fields.
+                # Any newly requested analysis belongs to the tagged run.
+                method_root = root
+        else:
+            points, timing, source_signature = generate(
+                cache,
+                method,
+                geometry,
+                shape,
+                selected_mapping(method, mapping, options),
+                generation_options,
+                checkpoints.get(method),
+                args.train_config,
+                version,
+                models,
+                published_directory=(
+                    published
+                    if keep_generation_with_mesh or method == "ResMetaMesh" or options["analysis_only"]
+                    else None
+                ),
+            )
         if method == "ResMetaMesh" and not options["analysis_only"]:
             (published / "adaptation_failure.json").unlink(missing_ok=True)
-        if keep_generation_with_mesh or method == "ResMetaMesh":
+        if reference is None and (keep_generation_with_mesh or method == "ResMetaMesh"):
             generation_sources[published] = (cache, source_signature)
         if network:
             raw_meshes[method] = points.copy()
             raw_summary, _ = boundary_error(points, exact, ids)
             error_records.append(dict(method=method, stage="raw", **raw_summary))
             raw_directory = method_directory(
-                root, method, selected_mapping(method, mapping, options), "raw"
+                method_root, method, selected_mapping(method, mapping, options), "raw"
             )
             if options["generation_only"]:
                 ensure_output_directory(raw_directory, context="Evaluation method directory")
@@ -668,11 +775,11 @@ def evaluate_object(
                 }
             )
             directories[method] = method_directory(
-                root, method, selected_mapping(method, mapping, options), mode
+                method_root, method, selected_mapping(method, mapping, options), mode
             )
         else:
             signatures[method] = source_signature
-            directories[method] = method_directory(root, method, mapping)
+            directories[method] = method_directory(method_root, method, mapping)
         meshes[method] = points
         timings[method] = timing
         network_seconds = timing.get(
@@ -772,6 +879,8 @@ def evaluate_object(
         },
         "checkpoints": {m: str(p) for m, p in checkpoints.items()},
     }
+    if tagged:
+        metadata["hmonet_run_tag"] = options["hmonet_run_tag"]
     if dimension == 3:
         metadata["nz"] = shape[2]
     comparison = comparison_directory(root, mapping, options, list(meshes))
@@ -781,6 +890,8 @@ def evaluate_object(
         ensure_output_directory(comparison, context="Evaluation comparison directory")
     if options["generation_only"]:
         for method, points in meshes.items():
+            if shared_only and method in reference_quality:
+                continue
             ensure_output_directory(
                 directories[method], context="Evaluation method directory"
             )
@@ -793,6 +904,15 @@ def evaluate_object(
     else:
         qualities = {}
         for method, points in meshes.items():
+            if method in reference_quality:
+                try:
+                    qualities[method] = load_quality(reference_quality[method], points, shape, options)
+                except (OSError, ValueError, KeyError):
+                    if shared_only and method != "HMONet":
+                        raise ValueError(f"Unreadable shared {method} quality: {reference_quality[method]}")
+                else:
+                    print(f"  reuse reference quality {method}", flush=True)
+                    continue
             raw_directory = identical_raw_analyses.get(method)
             if raw_directory is not None:
                 # The default/no-op projection is the already analyzed raw
@@ -847,6 +967,7 @@ def evaluate_object(
                     metadata,
                     options,
                     exact_boundary_geometry=geometry,
+                    section_quality_dirs=directories if dimension == 3 else None,
                 )
                 save_point_errors(
                     comparison,
@@ -1031,14 +1152,8 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
         if options["inference_batch_size"] <= 1 or options["analysis_only"]:
             continue
         mappings = mapping_combinations(options)
-        root = _evaluation_root(
-            options["output_root"],
-            dimension,
-            name,
-            shape,
-            tag,
-            options.get("output_layout", "standard"),
-        )
+        root = _job_root(dimension, name, shape, tag, options)
+        shared_root = _job_root(dimension, name, shape, tag, options, shared=True)
         for mapping, options in mappings:
             if options["methods"] == ["ResMetaMesh"]:
                 continue
@@ -1067,13 +1182,15 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
                         skipped,
                     )
                     if _reusable_compact_record(
-                        root, digest(identity), options, announce=False
+                        root, identity, options, announce=False
                     ) is not None:
                         continue
                 except Exception:
                     # evaluate_object retains the normal diagnostics and error policy.
                     pass
             for method in options["methods"]:
+                if method != "HMONet" and options.get("shared_formal_methods"):
+                    continue
                 if method not in ("HMONet", "QG-HMONet", "MeshONet", "PI-MeshONet"):
                     continue
                 try:
@@ -1087,7 +1204,8 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
                     )
                     if checkpoint is None:
                         continue
-                    cache = root / ".cache" / method_path_name(method)
+                    method_root = root if method == "HMONet" else shared_root
+                    cache = method_root / ".cache" / method_path_name(method)
                     if method in ("HMONet", "QG-HMONet"):
                         cache /= mapping_mode_path_name(selected_mapping(method, mapping, options))
                     request = generate(
@@ -1104,7 +1222,7 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
                         defer=True,
                         published_directory=(
                             method_directory(
-                                root, method, selected_mapping(method, mapping, options), "raw"
+                                method_root, method, selected_mapping(method, mapping, options), "raw"
                             )
                             if save_generation_with_mesh(dimension, options)
                             or options["analysis_only"]
@@ -1155,10 +1273,7 @@ def run_evaluation(dimension, args, config, *, excluded_jobs=()):
                     and not options["generation_only"]
                     and records[-1]["method_order"] != ["ResMetaMesh"]
                 ):
-                    cache_to_clean = _evaluation_root(
-                        options["output_root"], dimension, name, shape, tag,
-                        options.get("output_layout", "standard"),
-                    ) / ".cache"
+                    cache_to_clean = _job_root(dimension, name, shape, tag, options) / ".cache"
             except Exception as error:
                 failure = {
                     "case": name,

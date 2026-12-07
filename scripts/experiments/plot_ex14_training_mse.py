@@ -14,8 +14,8 @@ from plot_ex14 import load_json, read_csv, write_csv
 from plot_ex14_sample_sizes import COUNTS, FAMILIES, MODELS, ROOT
 
 
-def read_run(root, family, count, method):
-    base = root / "training" / "2D" / f"{family}_ext_3_{count}_41_41" / MODELS[method][0]
+def read_run(training_root, family, count, method):
+    base = training_root / f"{family}_ext_3_{count}_41_41" / MODELS[method][0]
     summary_path, = base.glob("*/training_summary.json")
     summary = load_json(summary_path)
     config = load_json(summary_path.with_name("config.json"))
@@ -93,11 +93,12 @@ def main():
     parser.add_argument("--seed", type=int, default=20261030)
     parser.add_argument("--tag", default="v1")
     args = parser.parse_args()
-    run = ROOT / "experiments" / "ex14" / "r" / args.tag / f"seed_{args.seed}"
-    destination = run / "sample_size_report"
+    root = ROOT / "experiments" / "ex14"
+    scope = Path(f"seed_{args.seed}") / args.tag
+    destination = root / "reports" / scope / "sample_size_report"
     destination.mkdir(parents=True, exist_ok=True)
     keys = [(family, count, method) for family in FAMILIES for count in COUNTS for method in MODELS]
-    histories = {key: read_run(run, *key) for key in keys}
+    histories = {key: read_run(root / "training" / scope / "2D", *key) for key in keys}
     draw_model_comparison(histories, destination)
     draw_air_budget(histories, destination)
     rows = []

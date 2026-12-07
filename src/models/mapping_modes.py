@@ -20,8 +20,10 @@ CANONICAL_MAPPING_MODES = (
 MAPPING_MODE_ALIASES = {
     "current": RATIONAL_AFFINE,
     "rational": RATIONAL_AFFINE,
+    "rap": RATIONAL_AFFINE,
     "rational_affine_projection": RATIONAL_AFFINE,
     "coons": COONS_RESIDUAL,
+    "cr": COONS_RESIDUAL,
     "coons_residual_projection": COONS_RESIDUAL,
     "ccap": CORNER_CORRECTED_AFFINE,
     "corner_corrected": CORNER_CORRECTED_AFFINE,

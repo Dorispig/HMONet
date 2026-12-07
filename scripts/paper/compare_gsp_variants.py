@@ -14,6 +14,7 @@ import torch
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT))
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.losses.physics import elliptic_grid_scale_invariant_pde_loss
 
 DATASET = "gsp_a_ext_1_500_41_41"
@@ -40,7 +41,7 @@ def normalized_pde(grid, n):
 
 def read_case(label, root, mapping, n, value, ref):
     case = root / f"{n}x{n}" / value
-    base = case / "HMONet" / mapping / "raw"
+    base = formal_hmonet_artifact(case, f"HMONet/{mapping}/raw")
     mesh = base / "mesh.npy"
     if not mesh.is_file() or not (case/"results.json").is_file():
         return None

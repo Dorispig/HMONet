@@ -126,12 +126,22 @@ def _legacy_relative(value) -> Path | None:
 def resolve_project_path(value, *, base: Path | None = None) -> Path:
     """Resolve project-relative paths and rebase legacy Windows project paths."""
     legacy = _legacy_relative(value)
-    if legacy is not None:
-        return (PROJECT_ROOT / legacy).resolve()
-    path = Path(value)
-    if path.is_absolute():
-        return path.resolve()
-    return ((base or PROJECT_ROOT) / path).resolve()
+    path = (PROJECT_ROOT / legacy) if legacy is not None else Path(value)
+    path = (path if path.is_absolute() else (base or PROJECT_ROOT) / path).resolve()
+    if not path.exists() and path.is_relative_to(PROJECT_ROOT):
+        parts = path.relative_to(PROJECT_ROOT).parts
+        suffix = parts[2:] if parts[:2] == ("outputs", "checkpoints") else (
+            parts[1:] if parts[:1] == ("configs",) else ()
+        )
+        if len(suffix) >= 6 and suffix[0] in ("2D", "3D") and suffix[2] == "HMONet":
+            run = path.parents[len(suffix) - 6]
+            from src.utils.hmonet_runs import legacy_hmonet_run
+
+            if legacy_hmonet_run(run):
+                archived = run.parent.joinpath("v1", run.name, *path.relative_to(run).parts)
+                if archived.exists():
+                    return archived
+    return path
 
 
 def portable_project_path(value) -> str:

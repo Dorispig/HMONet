@@ -35,8 +35,8 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def training_row(run, family, count, dataset, model, folder):
-    summaries = sorted((run / "training" / "2D" / dataset / folder).glob("*/training_summary.json"))
+def training_row(training_root, family, count, dataset, model, folder):
+    summaries = sorted((training_root / dataset / folder).glob("*/training_summary.json"))
     if len(summaries) > 1:
         raise ValueError(f"Multiple training runs for {dataset}/{model}: {summaries}")
     summary = read_json(summaries[0]) if summaries else {}
@@ -64,8 +64,8 @@ def stored_interior_mse(directory, method_directory, size):
     return mse if np.isfinite(mse) else None
 
 
-def case_rows(run, family, count, dataset, size, value):
-    directory = run / "results" / "2D" / dataset / f"{size}x{size}" / value
+def case_rows(evaluation_root, family, count, dataset, size, value):
+    directory = evaluation_root / dataset / f"{size}x{size}" / value
     result = read_json(directory / "results.json")
     rows = []
     for model, (_, relative, _) in MODELS.items():
@@ -249,8 +249,9 @@ def main():
     parser.add_argument("--seed", type=int, default=20261030)
     parser.add_argument("--tag", default="v1")
     args = parser.parse_args()
-    run = ROOT / "experiments" / "ex14" / "r" / args.tag / f"seed_{args.seed}"
-    destination = run / "sample_size_report"
+    root = ROOT / "experiments" / "ex14"
+    scope = Path(f"seed_{args.seed}") / args.tag
+    destination = root / "reports" / scope / "sample_size_report"
     destination.mkdir(parents=True, exist_ok=True)
     training, cases = [], []
     md = ["# ex14 样本量对照", "",
@@ -261,11 +262,11 @@ def main():
         family_training, family_cases = [], []
         for count in COUNTS:
             name = f"{family}_ext_3_{count}_41_41"
-            family_training.extend(training_row(run, family, count, name, model, folder)
+            family_training.extend(training_row(root / "training" / scope / "2D", family, count, name, model, folder)
                                    for model, (folder, _, _) in MODELS.items())
             for size in GRIDS:
                 for param in parameters:
-                    family_cases.extend(case_rows(run, family, count, name, size, param))
+                    family_cases.extend(case_rows(root / "eval" / scope / "2D", family, count, name, size, param))
         training.extend(family_training)
         cases.extend(family_cases)
         metric_plot(destination, family, family_training, family_cases)
@@ -289,7 +290,7 @@ def main():
                       f"{fmt(r['min_scaled_jacobian'])} | {r['status']} |")
         md.append("")
     write_csv(destination / "training.csv", training)
-    write_csv(destination / "evaluation.csv", [{**r, "case_directory":str(r["case_directory"].relative_to(run))}
+    write_csv(destination / "evaluation.csv", [{**r, "case_directory":str(r["case_directory"].relative_to(root))}
                                                for r in cases])
     (destination / "README.md").write_text("\n".join(md)+"\n", encoding="utf-8")
     print(destination)

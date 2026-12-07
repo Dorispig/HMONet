@@ -56,6 +56,9 @@ python scripts/train/run_formal_batch.py --dimension 3 --resmetamesh-only --eval
 
 训练记录、检查点、评估结果分别位于 `outputs/training`、`outputs/checkpoints` 和 `outputs/results`；队列日志位于 `outputs/gpu_queue`。归档论文结果时一并保留代码版本、有效配置、检查点和评估参数，详见[复现记录规范](docs/reproducibility.md)。
 
+正式 HMONet 可用 `--run-tag v1` 保留完整架构，或用 `--run-tag v2` 运行仅几何系数。只跑该模型时给批量入口加 `--hmonet-only`。训练比较和含 HMONet 的评估分别按标签归档，传统方法及其他模型继续共用单方法归档。已有旧版输出可在存放结果的机器上运行 `python scripts/train/migrate_hmonet_runs.py` 归档到 v1 并清理已核验的重复副本。仅上传代码不会迁移服务器已有产物。详见[正式实验归档](docs/formal_hmonet_runs.md)。
+
+
 ## 按任务找命令
 
 | 任务 | 二维 | 三维 |

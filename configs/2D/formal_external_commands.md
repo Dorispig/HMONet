@@ -88,3 +88,22 @@ python scripts/train/run_formal_batch.py --dimension 2
 ```
 
 可追加 `--gpus 0 1 2 3`，每张卡完成一个数据集的全部训练和评估后领取下一项。单卡可指定 `--device cuda:0`。默认种子为 `20261030`，run-tag 为 `v1`。失败的数据集会记录并跳过，全部任务结束后汇总。加 `--dry-run` 可查看命令和调度计划。匹配配置的已完成训练会复用。
+
+
+## HMONet 多配置正式实验
+
+`v1` 使用完整系数，`v2` 使用仅几何系数，映射在本维度的 `train.yaml` 中配置。新标签可用 `--projection-coefficient-mode full|geometry_only|location_only` 指定训练架构。已完成且训练配置匹配的同标签权重直接复用。每套需要保留的配置或随机种子使用独立标签，同一标签、工况和方法组合的评估对应同一个输出位置。
+
+默认九个数据集只训练或复用 HMONet，并生成六方法联合对比：
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 2 --hmonet-only --run-tag v2 --seed 20261030 --device cuda:0
+```
+
+仅补某一个数据集的评估：
+
+```bash
+python scripts/train/run_formal_batch.py --dimension 2 --hmonet-only --run-tag v2 --seed 20261030 --device cuda:0 --evaluate-only --dataset air_t_ext_1_500_41_41
+```
+
+对照方法沿用工况目录下的 `TFI`、`PDE` 和模型目录。HMONet 单方法网格、联合评估和对比图写入该工况的 `<run-tag>/`。六方法对比复用匹配的单方法网格与质量，已有工况缺少指定边界后处理结果时，应先给对应方法单独补评。批量命令使用配置中的默认规模和参数，`--dataset` 可重复传入，`--dry-run` 可预览任务。

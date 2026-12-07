@@ -44,16 +44,21 @@ def main(argv=None):
     except ValueError as error:
         parser.error(str(error))
 
-    root = f"experiments/ex14/r/{tag}/seed_{args.seed}"
+    root = "experiments/ex14"
+    scope = f"seed_{args.seed}/{tag}"
     command = [
         "--dimension", "2",
         "--models", "hmonet", "resmetamesh",
         "--evaluate-methods", "tfi,pde,hmonet,resmetamesh",
         "--seed", str(args.seed),
         "--run-tag", tag,
-        "--train-args", f"--output-root {root}/training/2D",
-        "--evaluate-args", f"--output-root {root}/results",
-        "--queue-log-root", f"{root}/queue",
+        "--train-args", (
+            f"--output-root {root}/training/{scope}/2D "
+            f"--checkpoint-root {root}/checkpoints/{scope} "
+            f"--tensorboard-root {root}/tensorboard/{scope}"
+        ),
+        "--evaluate-args", f"--output-root {root}/eval/{scope}",
+        "--queue-log-root", f"{root}/queue_logs/{scope}",
     ]
     if args.device:
         command.extend(("--device", args.device))

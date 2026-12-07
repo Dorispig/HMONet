@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 from scripts.experiments.run_resmetamesh_adaptation_steps import adaptation_snapshots, compare_grid
 from scripts.experiments.run_resmetamesh_budget import CASE
 from scripts.train.train_resmetamesh import train_resmetamesh
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.data.parametric_dataset import ParametricDataset2D
 from src.evaluation.configuration import create_geometry
 from src.evaluation.inference import resolve_device
@@ -40,7 +41,8 @@ def grid_references(run, dataset_name, grids, values):
     references = {}
     for n in grids:
         for value in values:
-            comparisons = reference_root / "2D" / dataset_name / f"{n}x{n}" / f"{value:g}" / "comparisons"
+            case = reference_root / "2D" / dataset_name / f"{n}x{n}" / f"{value:g}"
+            comparisons = formal_hmonet_artifact(case, "comparisons")
             formal = comparisons / "CCAP/H_raw__M_raw/TFI_PDE_M_PI_H/comparison_mesh_data.npz"
             archives = [formal] if formal.is_file() else list(comparisons.rglob("comparison_mesh_data.npz"))
             if len(archives) != 1:

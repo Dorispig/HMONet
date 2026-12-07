@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.data.mesh.sampling import boundary_indices, sample_boundary
 from src.evaluation.artifacts import read_json
 from src.utils.paths import resolve_project_path
@@ -33,7 +34,8 @@ def mesh_archive_path(evaluation_root, dataset, shape, value):
     if evaluation_root.name != "2D":
         evaluation_root /= "2D"
     tag = f"{float(value):g}" if isinstance(value, (int, float)) else str(value)
-    return evaluation_root / dataset / "x".join(map(str, shape)) / tag / "generated_meshes.npz"
+    case = evaluation_root / dataset / "x".join(map(str, shape)) / tag
+    return formal_hmonet_artifact(case, "generated_meshes.npz")
 
 
 def load_evaluated_meshes(evaluation_root, dataset, shape, value, methods=None):

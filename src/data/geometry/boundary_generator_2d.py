@@ -207,7 +207,7 @@ def rounded_u_notch_boundary(
 
 
 def scaled_rounded_u_notch_boundary(
-    depth, scale, *, width=3.0, height=2.0, notch_width=0.9, radius=0.25
+    depth=1.65, scale=1.0, *, width=3.0, height=2.0, notch_width=0.9, radius=0.25
 ):
     """Scale all lengths of the exact rounded U-notch about the origin."""
     if not np.isfinite(scale) or scale <= 0:

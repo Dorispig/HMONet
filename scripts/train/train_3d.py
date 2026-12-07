@@ -795,13 +795,14 @@ def train_models(names, paths, config, mode, args, device):
             summaries.append(json.loads(summary_path.read_text(encoding="utf-8")))
             selected_runs[name] = summary_path.parent.resolve()
     if not getattr(args, "flat_run_root", None):
-        finish_dataset_training_comparisons(dataset_runs, 3)
+        finish_dataset_training_comparisons(dataset_runs, 3, hmonet_run_tag=getattr(args, "hmonet_run_tag", None))
     print_training_summaries(summaries, time.perf_counter() - started, dimension=3)
     return summaries
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
+    parser.add_argument("--hmonet-run-tag", help=argparse.SUPPRESS)
     parser.add_argument("--config", default="configs/3D/train.yaml")
     parser.add_argument("--dataset")
     parser.add_argument(
@@ -839,6 +840,11 @@ def main(argv=None):
     parser.add_argument("--device")
     parser.add_argument("--best-model-metric", choices=["dataset_mse", "training_loss"])
     parser.add_argument("--hmonet-mapping-mode", choices=mapping_mode_choices())
+    parser.add_argument(
+        "--projection-coefficient-mode",
+        choices=("full", "geometry_only", "location_only"),
+        help="Select the learned coefficient factors used by HMONet.",
+    )
     parser.add_argument(
         "--boundary-self-attention-enabled",
         action=argparse.BooleanOptionalAction,
@@ -974,6 +980,8 @@ def main(argv=None):
     parser.add_argument("--pimeshonet-boundary-loss-weight", type=float)
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[2]
+    if args.hmonet_run_tag is None and (root / args.output_root).resolve() == root / "outputs/training/3D":
+        args.hmonet_run_tag = "v1"
     config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     remove_deprecated_projection_config(config)
     training = config.setdefault("training", {})
@@ -1058,6 +1066,7 @@ def main(argv=None):
         ] = args.hmonet_mapping_mode
     hmonet_model = config.setdefault("model", {}).setdefault("hmonet", {})
     for option in (
+        "projection_coefficient_mode",
         "boundary_self_attention_enabled",
         "projection_mlp_hidden_dim",
         "weight_head_mlp_enabled",

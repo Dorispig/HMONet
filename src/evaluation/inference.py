@@ -9,6 +9,8 @@ import torch
 import yaml
 
 from .artifacts import file_digest, read_json
+from src.utils.paths import resolve_project_path
+
 from .configuration import ROOT, checkpoint_kind, resolve_path
 from src.data.mesh.sampling import sample_boundary
 from src.data.backend.curve_kernels import curve_kernel_mode, kernel_status
@@ -45,15 +47,18 @@ def find_checkpoint(dimension, dataset, method, mapping, options, split=None):
             fingerprint_mapping_mode(canonical_mapping)
         )
     if explicit:
-        path = resolve_path(explicit)
+        path = resolve_project_path(explicit)
         if not path.is_file():
             raise FileNotFoundError(f"Explicit {method} checkpoint not found: {path}")
         return path
     root = ROOT / f"outputs/checkpoints/{dimension}D" / dataset
+    from src.utils.hmonet_runs import compact_training_timestamp, matches_hmonet_tag
+
+    tag = options.get("hmonet_run_tag") or "v1"
     candidates = []
     for path in root.rglob(f"{checkpoint_kind(method)}.pt"):
         parts = path.relative_to(root).parts
-        if method not in parts:
+        if method not in parts or (method == "HMONet" and not matches_hmonet_tag(path.parent, tag)):
             continue
         if method in ("HMONet", "QG-HMONet"):
             canonical_mapping = normalize_mapping_mode(mapping)
@@ -67,7 +72,11 @@ def find_checkpoint(dimension, dataset, method, mapping, options, split=None):
                 continue
         candidates.append(path)
     return (
-        max(candidates, key=lambda p: (p.parent.name, p.stat().st_mtime_ns))
+        max(candidates, key=lambda p: (
+            method == "HMONet" and p.parent.parent.name == tag,
+            compact_training_timestamp(p.parent.name) if method == "HMONet" else p.parent.name,
+            p.stat().st_mtime_ns,
+        ))
         if candidates
         else None
     )
@@ -75,6 +84,7 @@ def find_checkpoint(dimension, dataset, method, mapping, options, split=None):
 
 def load_network(path, method, dimension, mapping, device, train_config=None):
     """Support full .pt checkpoints and .pth weights with adjacent parameters."""
+    path = resolve_project_path(path)
     payload = torch.load(path, map_location="cpu", weights_only=False)
     config = payload.get("config") if isinstance(payload, dict) else None
     if not config:

@@ -346,6 +346,7 @@ class TestTrainingSummary:
                                 )
                             )
                         ) == (summary)
+                        assert not (state.checkpoint / "training_summary.csv").exists()
                         assert (f"{dimension}-D TRAINING RUN COMPLETED") in (
                             output.getvalue()
                         )

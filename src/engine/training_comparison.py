@@ -70,15 +70,26 @@ def _history(path: Path) -> list[tuple[int, float]]:
     return [(epoch, value) for epoch, value in rows if math.isfinite(value) and value >= 0.0]
 
 
-def _records(dataset_root: Path, selected_runs: dict) -> tuple[list[dict], list[str]]:
+def _records(dataset_root: Path, selected_runs: dict, *, external=False, hmonet_run_tag=None) -> tuple[list[dict], list[str]]:
     records, missing = [], []
     for key, label in MODEL_LAYOUT:
-        candidates = completed_training_runs(dataset_root, key)
         selected = selected_runs.get(key)
-        found = next(
-            (run for run in candidates if selected is None or run[0].resolve() == selected),
-            None,
-        )
+        if external:
+            found = None
+            if selected is not None:
+                path = Path(selected) / "training_summary.json"
+                if path.is_file():
+                    found = (path.parent, json.loads(path.read_text(encoding="utf-8-sig")))
+        else:
+            candidates = completed_training_runs(dataset_root, key)
+            if key == "hmonet" and hmonet_run_tag:
+                from src.utils.hmonet_runs import matches_hmonet_tag
+
+                candidates = [run for run in candidates if matches_hmonet_tag(run[0], hmonet_run_tag)]
+            found = next(
+                (run for run in candidates if selected is None or run[0].resolve() == selected),
+                None,
+            )
         if found is None:
             missing.append(label)
             continue
@@ -233,13 +244,18 @@ def _plot(folder: Path, records: list[dict], title: str) -> None:
 
 
 def ensure_training_comparison_in_dataset(
-    dataset_root: str | Path, dimension: int, *, selected_runs=None
+    dataset_root: str | Path, dimension: int, *, selected_runs=None, external=False,
+    dataset_name=None, hmonet_run_tag=None,
 ) -> dict:
     """Create or reuse one comparison when the concrete dataset root is known."""
     dataset_root = Path(dataset_root)
-    dataset_name = dataset_root.name
+    dataset_name = dataset_name or dataset_root.name
     folder = dataset_root / "comparison"
-    records, missing = _records(dataset_root, selected_runs or {})
+    if hmonet_run_tag:
+        folder /= hmonet_run_tag
+    records, missing = _records(
+        dataset_root, selected_runs or {}, external=external, hmonet_run_tag=hmonet_run_tag,
+    )
     if missing:
         return {"status": "waiting_for_models", "directory": str(folder), "missing_models": missing}
     manifest_path = folder / "training_comparison.json"
@@ -273,7 +289,9 @@ def ensure_training_comparison_in_dataset(
     return {"status": "created", "directory": str(folder), "missing_models": []}
 
 
-def ensure_training_comparison(output_root: str | Path, dimension: int, dataset_name: str) -> dict:
+def ensure_training_comparison(
+    output_root: str | Path, dimension: int, dataset_name: str, *, hmonet_run_tag=None,
+) -> dict:
     """Create or reuse one dataset-level comparison of the three neural models.
 
     Returns a status record.  A missing model is not an error: an individual
@@ -281,5 +299,6 @@ def ensure_training_comparison(output_root: str | Path, dimension: int, dataset_
     create the comparison automatically.
     """
     return ensure_training_comparison_in_dataset(
-        Path(output_root) / f"{int(dimension)}D" / str(dataset_name), dimension
+        Path(output_root) / f"{int(dimension)}D" / str(dataset_name), dimension,
+        hmonet_run_tag=hmonet_run_tag,
     )

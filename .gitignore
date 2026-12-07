@@ -64,6 +64,10 @@ experiments/**
 !experiments/ex*/baseline/evaluate.yaml
 !experiments/ex*/*/
 !experiments/ex*/*/experiment.yaml
+!experiments/ex11/2D/configs/
+!experiments/ex11/2D/configs/*.yaml
+!experiments/ex11/2D/*/
+!experiments/ex11/2D/*/experiment.yaml
 !experiments/**/.gitkeep
 
 # Generated tabular reports and figures

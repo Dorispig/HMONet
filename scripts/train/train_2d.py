@@ -1667,7 +1667,7 @@ def train_models(names, paths, config, mode, args, device):
             run_args = copy.copy(args)
             run_args.output_root = str(Path(args.output_root) / dataset_name)
             run_args.checkpoint_root = str(
-                Path(args.output_root).parent.parent / "checkpoints"
+                getattr(args, "checkpoint_root", None) or (Path(args.output_root).parent.parent / "checkpoints")
             )
             run_args.config_archive_root = root / "configs" / "2D"
             run_args.dataset_name = dataset_name
@@ -1731,13 +1731,14 @@ def train_models(names, paths, config, mode, args, device):
             summaries.append(json.loads(summary_path.read_text(encoding="utf-8")))
             selected_runs[name] = summary_path.parent.resolve()
     if not getattr(args, "flat_run_root", None):
-        finish_dataset_training_comparisons(dataset_runs, 2)
+        finish_dataset_training_comparisons(dataset_runs, 2, hmonet_run_tag=getattr(args, "hmonet_run_tag", None))
     print_training_summaries(summaries, time.perf_counter() - started, dimension=2)
     return summaries
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
+    parser.add_argument("--hmonet-run-tag", help=argparse.SUPPRESS)
     parser.add_argument("--config", default="configs/2D/train.yaml")
     parser.add_argument("--dataset")
     parser.add_argument(
@@ -1758,6 +1759,8 @@ def main(argv=None):
         help="Use an evenly spaced in-memory subset of the saved training dataset.",
     )
     parser.add_argument("--output-root", default="outputs/training/2D")
+    parser.add_argument("--checkpoint-root", help=argparse.SUPPRESS)
+    parser.add_argument("--tensorboard-root", help=argparse.SUPPRESS)
     parser.add_argument("--flat-run-root", help=argparse.SUPPRESS)
     parser.add_argument("--force-train", action="store_true", help="Train again even if a compatible completed run exists.")
     parser.add_argument("--nx", type=int)
@@ -2046,6 +2049,8 @@ def main(argv=None):
     parser.add_argument("--pimeshonet-boundary-loss-weight", type=float)
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[2]
+    if args.hmonet_run_tag is None and (root / args.output_root).resolve() == root / "outputs/training/2D":
+        args.hmonet_run_tag = "v1"
     config = load_yaml_mapping(args.config)
     remove_deprecated_projection_config(config)
     training = config.setdefault("training", {})

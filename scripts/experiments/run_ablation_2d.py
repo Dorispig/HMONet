@@ -1054,6 +1054,25 @@ def _evaluation_identity_compatible(current: dict, saved: dict) -> bool:
     ) or _identity_matches_without_device(current, saved)
 
 
+def _retain_ex11_e1_mesh(args):
+    return getattr(args, "experiment_set", None) == "ex11" and args.ablation == "e1_geometry_only"
+
+
+def _e1_mesh_files(case_root):
+    raw = case_root / "HMONet" / "CCAP" / "raw"
+    return (
+        raw / "mesh.npy",
+        raw / "mesh_metadata.json",
+        raw / "mesh_data.npz",
+        raw / "boundary_error_summary.json",
+        raw / "boundary_error_data.csv",
+        raw / "grid_quality" / "quality_summary.csv",
+        raw / "grid_quality" / "quality_summary.json",
+        raw / "grid_quality" / "quality_data.npz",
+        raw / "grid_quality" / "invalid_cells.json",
+    )
+
+
 def effective_evaluation_identity(args, dataset: Path, summary: dict, training_fingerprint: str):
     """Build the exact evaluation identity used to reuse completed results."""
     checkpoint = resolve_project_path(summary["best_checkpoint"])
@@ -1082,6 +1101,10 @@ def effective_evaluation_identity(args, dataset: Path, summary: dict, training_f
         "quality_metrics": settings["quality_metrics"],
         "quality_plots": settings["quality_plots"],
     }
+    if _retain_ex11_e1_mesh(args):
+        payload["retain_e1_mesh"] = True
+        payload["plots"] = getattr(args, "evaluation_plots", True)
+        payload["values"] = settings["values"] or _load_yaml_mapping(evaluate_config)["cases"][dataset_name(dataset)]["values"]
     if summary.get("evaluation_checkpoint_stage"):
         payload["checkpoint_stage"] = summary["evaluation_checkpoint_stage"]
     # Preserve fingerprints created before selective parameter evaluation was
@@ -1560,11 +1583,13 @@ def evaluate_one(args, dataset: Path, summary: dict, evaluation_root: Path):
         projection,
         "--output-root",
         str(evaluation_root),
-        "--compact-outputs",
+        "--no-compact-outputs" if _retain_ex11_e1_mesh(args) else "--compact-outputs",
         "--quality-metrics",
         str(settings["quality_metrics"]),
         "--force",
     ]
+    if _retain_ex11_e1_mesh(args):
+        command += ["--reference-results-root", str(ROOT / "outputs/results"), "--require-reference-results"]
     if settings["quality_plots"]:
         command += ["--quality-plots", *map(str, settings["quality_plots"])]
     if model in {"hmonet", "qghmonet"}:
@@ -1678,15 +1703,56 @@ def publish_evaluation_result(
     source_result = source / "results.json"
     if not source_result.is_file():
         raise FileNotFoundError(f"Missing evaluation summary: {source_result}")
+    validate_runtime_path(target, context="Published evaluation directory")
+    full_e1 = _e1_mesh_files(source)[0].is_file()
     if target.exists():
-        if not overwrite:
+        keep_references = full_e1
+        if keep_references:
+            # The ex11 HMONet result and copied traditional results share a
+            # case directory. Publishing a neural result owns only the former.
+            existing = [
+                item for item in target.iterdir()
+                if item.name not in {"TFI", "PDE"} or not item.is_dir()
+            ]
+        else:
+            existing = [target]
+        if existing and not overwrite:
             raise FileExistsError(
                 "Evaluation output already exists and is protected: "
                 f"{target}. Use --force to replace it or choose another --run-tag."
             )
-        shutil.rmtree(target)
-    validate_runtime_path(target, context="Published evaluation directory")
+        for item in existing:
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
     target.mkdir(parents=True, exist_ok=True)
+    if full_e1:
+        for item in source.iterdir():
+            destination = target / item.name
+            if item.name == ".cache" or (item.name in {"TFI", "PDE"} and destination.exists()):
+                continue
+            if item.is_dir():
+                shutil.copytree(item, destination, dirs_exist_ok=True)
+            else:
+                shutil.copy2(item, destination)
+        records = [
+            target / "results.json", target / "evaluation_summary.json",
+            *(target / "comparisons").rglob("evaluation_result.json"),
+        ]
+        for record_path in records:
+            if record_path.is_file():
+                record = json.loads(record_path.read_text(encoding="utf-8"))
+                for item in record if isinstance(record, list) else [record]:
+                    old = item.get("comparison_directory")
+                    if old:
+                        parts = Path(str(old).replace("\\", "/")).parts
+                        if "comparisons" in parts:
+                            item["comparison_directory"] = str(target.joinpath(*parts[parts.index("comparisons"):]))
+                write_json(record_path, record)
+        if remove_source:
+            shutil.rmtree(source)
+        return target / "results.json"
     result_destination = target / "results.json"
     validate_runtime_path(result_destination, context="Published evaluation artifact")
     shutil.copy2(source_result, result_destination)
@@ -1758,6 +1824,13 @@ def materialize_reused_evaluation_results(
             materialized.append(result_file)
             continue
         if target_result.is_file():
+            if all(path.is_file() for path in _e1_mesh_files(result_file.parent)) and not all(
+                path.is_file() for path in _e1_mesh_files(target)
+            ):
+                materialized.append(publish_evaluation_result(
+                    result_file.parent, target, overwrite=True, remove_source=False,
+                ))
+                continue
             if target_result.read_bytes() != result_file.read_bytes():
                 raise FileExistsError(
                     "A different evaluation summary already occupies the current "
@@ -1925,6 +1998,29 @@ def _matching_requested_result_files(
     return sorted(set(matched))
 
 
+def _is_complete_ex11_e1_case(folder, identity, plots):
+    from src.evaluation.artifacts import read_json
+
+    required = (
+        "evaluation_timing.json", "evaluation_summary.json", "generated_meshes.npz",
+        "generated_raw_model_meshes.npz", "generation_metadata.json", "paper_timing_table.csv",
+        "boundary_error_summary.json", "boundary_error_summary.csv",
+    )
+    if not all(item.is_file() for item in _e1_mesh_files(folder)) or not all(
+        (folder / name).is_file() for name in required
+    ):
+        return False
+    record = read_json(folder / "results.json", {})
+    parameters = read_json(folder / "evaluation_parameters.json", {}).get("evaluation", {})
+    return (
+        record.get("timings", {}).get("HMONet", {}).get("checkpoint_sha256") == identity["checkpoint_sha256"]
+        and record.get("boundary_projection", {}).get("HMONet") == identity["hmonet_boundary_projection"]
+        and parameters.get("save_plots") == plots
+        and parameters.get("quality_plot_metrics") == identity["quality_plots"]
+        and parameters.get("quality_metrics") == identity["quality_metrics"]
+    )
+
+
 def find_reusable_evaluation(
     experiment_root: Path, fingerprint: str, identity: dict | None = None
 ):
@@ -1961,6 +2057,11 @@ def find_reusable_evaluation(
                 if resolve_project_path(item).is_file()
             ]
             result_files = _matching_requested_result_files(result_files, identity)
+            if identity and identity.get("retain_e1_mesh") and result_files and any(
+                not _is_complete_ex11_e1_case(result.parent, identity, identity["plots"])
+                for result in result_files
+            ):
+                continue
             if not result_files:
                 continue
             candidates.append(
@@ -1975,6 +2076,11 @@ def find_reusable_evaluation(
                 if resolve_project_path(item).is_file()
             ]
             result_files = _matching_requested_result_files(result_files, identity)
+            if identity and identity.get("retain_e1_mesh") and result_files and any(
+                not _is_complete_ex11_e1_case(result.parent, identity, identity["plots"])
+                for result in result_files
+            ):
+                continue
             if manifest.get("status") == "completed" and result_files:
                 candidates.append(
                     (manifest_path.stat().st_mtime_ns, manifest_path, None, sorted(result_files))
@@ -2661,6 +2767,7 @@ def execute(args, config, variants: list[Variant]):
                 if (
                     args.ablation != BASELINE_ABLATION
                     and not getattr(args, "defer_finalization", False)
+                    and not getattr(args, "standalone", False)
                     and baseline_key not in checked_baselines
                 ):
                     checked_baselines.add(baseline_key)
@@ -2920,7 +3027,12 @@ def execute(args, config, variants: list[Variant]):
                         )
                     manifest["train_command"] = train_command
                     manifest["training_summary"] = portable_project_path(summary_path)
+                    if _retain_ex11_e1_mesh(args):
+                        from scripts.experiments.ex11_formal_comparison import compare_training
+
+                        compare_training(destination, summary_path.parent, name, 2)
                     if not args.train_only:
+                        evaluation_errors = []
                         evaluation_reused_by_grid = {}
                         evaluate_commands = {}
                         for shape in ablation_evaluation_settings(args)["grid_shapes"]:
@@ -3002,25 +3114,44 @@ def execute(args, config, variants: list[Variant]):
                                     # tasks so a duplicate evaluator cannot
                                     # remove files while the first one is still
                                     # writing its comparison artifacts.
-                                    with exclusive_evaluation_staging_root(
-                                        grid_eval_root
-                                    ):
-                                        shutil.rmtree(grid_eval_root, ignore_errors=True)
-                                        evaluate_command = evaluate_one(
-                                            grid_args,
-                                            dataset,
-                                            evaluation_summary,
-                                            grid_eval_root,
-                                        )
-                                        result_files = organize_evaluation_results(
-                                            grid_eval_root,
-                                            evaluation_dataset_root,
-                                            storage_variant,
-                                            seed,
-                                            args.run_tag,
-                                            overwrite=force_evaluation,
-                                        )
-                                    tag_evaluation_results(result_files, stage)
+                                    repair_args = copy.copy(grid_args)
+                                    partial_matches = []
+                                    if _retain_ex11_e1_mesh(args) and not force_evaluation:
+                                        missing = []
+                                        for value in evaluation_identity["values"]:
+                                            leaf = evaluation_result_root(
+                                                evaluation_dataset_root, storage_variant,
+                                                seed, args.run_tag, grid, value,
+                                            )
+                                            if _is_complete_ex11_e1_case(
+                                                leaf, evaluation_identity,
+                                                getattr(args, "evaluation_plots", True),
+                                            ):
+                                                partial_matches.append(leaf / "results.json")
+                                            else:
+                                                missing.append(float(value))
+                                        repair_args.evaluation_values = missing
+                                    result_files, evaluate_command = [], None
+                                    if not partial_matches or repair_args.evaluation_values:
+                                        with exclusive_evaluation_staging_root(grid_eval_root):
+                                            shutil.rmtree(grid_eval_root, ignore_errors=True)
+                                            from scripts.evaluate.evaluation_common import EvaluationTasksFailed
+
+                                            try:
+                                                evaluate_command = evaluate_one(
+                                                    repair_args, dataset, evaluation_summary, grid_eval_root,
+                                                )
+                                            except EvaluationTasksFailed as error:
+                                                if not _retain_ex11_e1_mesh(args):
+                                                    raise
+                                                evaluation_errors.extend(error.failures)
+                                            result_files = organize_evaluation_results(
+                                                grid_eval_root, evaluation_dataset_root,
+                                                storage_variant, seed, args.run_tag,
+                                                overwrite=force_evaluation or _retain_ex11_e1_mesh(args),
+                                            )
+                                        tag_evaluation_results(result_files, stage)
+                                    result_files = sorted(set(result_files) | set(partial_matches))
                                     # A values-only repair run writes just the requested
                                     # parameter directories. Keep previously completed
                                     # parameters registered in the run manifest as well.
@@ -3031,6 +3162,15 @@ def execute(args, config, variants: list[Variant]):
                                             seed,
                                             args.run_tag,
                                             grid,
+                                        )
+                                if _retain_ex11_e1_mesh(args):
+                                    from scripts.experiments.ex11_formal_comparison import publish_joint_comparison
+
+                                    comparison_config = _load_yaml_mapping(Path(args.evaluate_config))
+                                    for result_file in result_files:
+                                        publish_joint_comparison(
+                                            result_file.parent, name, 2, comparison_config,
+                                            force=force_evaluation,
                                         )
                                 # Do not overwrite the cached identity before
                                 # reuse has been checked. Otherwise a stale
@@ -3071,6 +3211,11 @@ def execute(args, config, variants: list[Variant]):
                         manifest["evaluations"] = evaluations
                         manifest["evaluation_reused_by_grid"] = evaluation_reused_by_grid
                         manifest["evaluate_commands"] = evaluate_commands
+                        if evaluation_errors:
+                            write_json(destination / "evaluation_failures.json", evaluation_errors)
+                            raise RuntimeError(f"{len(evaluation_errors)} e1 evaluation cases failed")
+                        if _retain_ex11_e1_mesh(args):
+                            (destination / "evaluation_failures.json").unlink(missing_ok=True)
                     write_json(destination / "run_manifest.json", manifest)
                     status = (
                         "training_reused"
@@ -3242,6 +3387,7 @@ def build_parser():
     )
     parser.add_argument("--experiment-root", type=Path)
     parser.add_argument("--run-tag", default="default")
+    parser.add_argument("--standalone", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--device")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--train-only", action="store_true")
@@ -3261,6 +3407,8 @@ def main(argv=None):
     validate_experiment_set_name(args.experiment_set)
     args.run_tag = validate_run_tag(args.run_tag)
     suite_root = (ROOT / "experiments" / args.experiment_set).resolve()
+    if args.experiment_set == "ex11":
+        suite_root /= "2D"
     args.experiment_root = (args.experiment_root or suite_root).resolve()
     args.config = (args.config or suite_root / "configs/ablation_2d.yaml").resolve()
     if args.ablation != BASELINE_ABLATION and not default_experiment_config(

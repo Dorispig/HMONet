@@ -9,6 +9,11 @@ grid:  # 三维训练网格尺寸
   ny: 21  # eta方向节点数（是否对应周向取决于边界类型）
   nz: 11  # zeta方向节点数
 
+# Formal HMONet profiles selected by train_evaluate.py --run-tag.
+hmonet_run_profiles:
+  v1: full
+  v2: geometry_only
+
 model:  # 支持单模型、逗号分隔的任意模型组合，以及both、pi、all快捷别名
   name: hmonet  # 与二维正式配置一致，默认训练HMONet
   common:  # 正式实验采用精简算子网络；Ex7 的独立二维基线固定 P=2

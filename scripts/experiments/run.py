@@ -49,7 +49,11 @@ def build_parser():
             "(for example e1_6_fd0_008), baseline, or all"
         ),
     )
+    parser.add_argument("--dimension", choices=(2, 3), type=int, help="Select the spatial dimension for ex11.")
     parser.add_argument("--dataset", action="append")
+    parser.add_argument("--all-datasets", action="store_true", help="Run all nine formal datasets (ex11).")
+    parser.add_argument("--parallel-datasets", action="store_true",
+                        help="Let idle GPUs claim tasks from later datasets.")
     parser.add_argument("--seed", "--seeds", dest="seeds", nargs="+", type=int)
     parser.add_argument("--grids", nargs="+", type=_grid_name)
     parser.add_argument("--values", nargs="+", type=float)
@@ -67,6 +71,7 @@ def build_parser():
         default=500,
         help="Print one complete queued epoch summary every N epochs.",
     )
+    parser.add_argument("--standalone", action="store_true", help="For ex11, evaluate a variant without requiring a baseline.")
     parser.add_argument("--train-only", action="store_true")
     parser.add_argument("--evaluate-only", action="store_true")
     parser.add_argument("--force", action="store_true")
@@ -102,6 +107,8 @@ def command_from_args(args):
         command += ["--device", args.device]
     if args.gpus:
         command += ["--gpus", *args.gpus]
+    if args.parallel_datasets:
+        command.append("--parallel-datasets")
     if args.queue_log_root:
         command += ["--queue-log-root", args.queue_log_root]
     command += ["--queue-terminal-interval", str(args.queue_terminal_interval)]
@@ -109,7 +116,7 @@ def command_from_args(args):
         command.append("--no-evaluation-plots")
     if args.quality_plots:
         command += ["--quality-plots", *args.quality_plots]
-    for name in ("train_only", "evaluate_only", "force", "dry_run", "continue_on_error"):
+    for name in ("standalone", "train_only", "evaluate_only", "force", "dry_run", "continue_on_error"):
         if getattr(args, name):
             command.append("--" + name.replace("_", "-"))
     return command
@@ -125,7 +132,28 @@ def main(argv=None):
         from scripts.experiments import run_few_shape_comparison_2d
 
         return run_few_shape_comparison_2d.main(arguments[1:])
-    args = build_parser().parse_args(arguments)
+    if arguments and arguments[0] == "ex11":
+        dimension = argparse.ArgumentParser(add_help=False)
+        dimension.add_argument("--dimension", type=int, choices=(2, 3), default=2)
+        selection, remaining = dimension.parse_known_args(arguments[1:])
+        if selection.dimension == 3:
+            from scripts.experiments import run_ex11_3d
+
+            return run_ex11_3d.main(remaining)
+        arguments = ["ex11", *remaining]
+    parser = build_parser()
+    args = parser.parse_args(arguments)
+    if args.dimension is not None:
+        parser.error("--dimension is available for ex11.")
+    if args.standalone and args.suite != "ex11":
+        parser.error("--standalone is available for ex11.")
+    if args.all_datasets:
+        if args.suite != "ex11" or args.dataset:
+            parser.error("--all-datasets is available for ex11 and conflicts with --dataset.")
+        import yaml
+
+        config = yaml.safe_load((ROOT / "configs/2D/evaluate.yaml").read_text(encoding="utf-8"))
+        args.dataset = config["evaluation"]["default_cases"]
     return run_ablations_2d.main(command_from_args(args))
 
 

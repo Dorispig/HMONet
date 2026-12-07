@@ -23,7 +23,7 @@ from src.evaluation.configuration import create_geometry
 from src.evaluation.inference import load_network, predict
 from src.evaluation.quality_output import compute_quad_quality, quality_plot_style
 
-ROOT = PROJECT / "experiments" / "ex11"
+ROOT = PROJECT / "experiments" / "ex11" / "2D"
 GROUPS = (
     ("baseline", "baseline", "Full"),
     ("e1", "e1_geometry_only", "Geometry only"),

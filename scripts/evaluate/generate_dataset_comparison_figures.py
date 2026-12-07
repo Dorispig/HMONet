@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 import numpy as np
 
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.engine.training_comparison import ensure_training_comparison
 from src.evaluation.inference import postprocess
 from src.evaluation.quality_output import compute_quad_quality
@@ -130,7 +131,7 @@ def _mesh_path(root: Path, method: str) -> Path | None:
         path = root / "PI-MeshONet" / "raw" / "mesh.npy"
     elif method == "HMONet":
         candidates = sorted(
-            (root / "HMONet").glob("*/raw/mesh.npy"),
+            formal_hmonet_artifact(root, "HMONet").glob("*/raw/mesh.npy"),
             key=lambda item: ("CCAP" not in item.parts, str(item)),
         )
         return candidates[0] if candidates else None
@@ -145,7 +146,7 @@ def _bundle_mesh(root: Path, method: str) -> np.ndarray | None:
         if method in {"HMONet", "MeshONet", "PI-MeshONet"}
         else "generated_meshes.npz"
     )
-    path = root / file_name
+    path = formal_hmonet_artifact(root, file_name)
     if not path.is_file():
         return None
     keys = {
@@ -162,12 +163,13 @@ def _bundle_mesh(root: Path, method: str) -> np.ndarray | None:
     return None
 
 
-def load_base_meshes(root: Path, shape: tuple[int, ...]) -> dict[str, np.ndarray]:
+def load_base_meshes(root: Path, shape: tuple[int, ...], *, hmonet_root=None) -> dict[str, np.ndarray]:
     expected = math.prod(shape)
     meshes = {}
     for method in ("TFI", "PDE", "HMONet", "MeshONet", "PI-MeshONet"):
-        path = _mesh_path(root, method)
-        mesh = np.asarray(np.load(path), dtype=float) if path else _bundle_mesh(root, method)
+        source = hmonet_root if method == "HMONet" and hmonet_root else root
+        path = _mesh_path(source, method)
+        mesh = np.asarray(np.load(path), dtype=float) if path else _bundle_mesh(source, method)
         if mesh is None:
             raise FileNotFoundError(f"Missing reusable {method} mesh below {root}")
         mesh = mesh.reshape(-1, len(shape))
@@ -286,14 +288,20 @@ def plot_training_comparisons(
     results_dataset_root: Path,
     dimension: int,
     dataset: str,
+    run_tag: str | None = None,
 ) -> None:
-    record = ensure_training_comparison(training_root, dimension, dataset)
+    record = ensure_training_comparison(
+        training_root, dimension, dataset, hmonet_run_tag=run_tag or "v1",
+    )
     if record["status"] == "waiting_for_models":
         missing = ", ".join(record["missing_models"])
         print(f"[training comparison] skipped; missing {missing}", flush=True)
         return
     source = Path(record["directory"])
-    target = results_dataset_root / "dataset_comparisons" / "training"
+    target = results_dataset_root / "dataset_comparisons"
+    if run_tag:
+        target /= run_tag
+    target /= "training"
     target.mkdir(parents=True, exist_ok=True)
     for name in (
         "best_mse_bar.png",
@@ -521,9 +529,18 @@ def discover_jobs(
     return jobs
 
 
-def load_saved_six_method_statistics(root: Path, metrics: tuple[str, ...]):
+def load_saved_six_method_statistics(root: Path, metrics: tuple[str, ...], *, shared_root=None):
     """Read matched raw, direct and IDW evaluations without running any solver."""
-    raw_directory = root / RAW_COMPARISON
+    raw_directory = formal_hmonet_artifact(root, RAW_COMPARISON)
+    shared_root = shared_root or root
+    def projection_comparison(mode):
+        relative = Path(f"comparisons/CCAP/H_raw__M_{mode}__PI_{mode}")
+        for case in (root, shared_root / "v1", shared_root):
+            for group in (SIX_METHOD_GROUP, "TFI_PDE_M_PI_H"):
+                directory = case / relative / group
+                if (directory / "evaluation_result.json").is_file():
+                    return directory
+        raise FileNotFoundError(f"{mode} comparison at {shared_root}")
     raw = load_json(raw_directory / "evaluation_result.json")
     shape = tuple(raw["grid_shape"])
     cell_count = math.prod(n - 1 for n in shape)
@@ -532,8 +549,8 @@ def load_saved_six_method_statistics(root: Path, metrics: tuple[str, ...]):
     raw_timings = raw["timings"]
     for group, directory in (
         ("raw", raw_directory),
-        ("direct", root / "comparisons/CCAP/H_raw__M_direct__PI_direct/TFI_PDE_M_PI_H"),
-        ("idw", root / "comparisons/CCAP/H_raw__M_idw__PI_idw/TFI_PDE_M_PI_H"),
+        ("direct", projection_comparison("direct")),
+        ("idw", projection_comparison("idw")),
     ):
         record = raw if group == "raw" else load_json(directory / "evaluation_result.json")
         if any(record[key] != raw[key] for key in ("grid_shape", "parameters", "case")):
@@ -552,7 +569,7 @@ def load_saved_six_method_statistics(root: Path, metrics: tuple[str, ...]):
                 worst = worst_key(metric)
                 if metric == "mse_vs_pde":
                     if method == "TFI":
-                        meshes = {m: np.load(_mesh_path(root, m)).reshape(-1, len(shape))
+                        meshes = {m: np.load(_mesh_path(shared_root, m)).reshape(-1, len(shape))
                                   for m in ("TFI", "PDE")}
                         loss = mse_statistics({"TFI": meshes["TFI"]}, meshes["PDE"])["TFI"]["mse_vs_pde"]
                         mean, value = loss["mean"], loss["worst"]
@@ -579,7 +596,9 @@ def load_saved_six_method_statistics(root: Path, metrics: tuple[str, ...]):
 
 
 def process_saved_six_method_job(args, root: Path, metrics: tuple[str, ...]) -> dict:
-    record, stats, projection_times = load_saved_six_method_statistics(root, metrics)
+    record, stats, projection_times = load_saved_six_method_statistics(
+        root, metrics, shared_root=root.parent if getattr(args, "run_tag", None) else root,
+    )
     output = root / "summary_comparisons" / "six_methods"
     output.mkdir(parents=True, exist_ok=True)
     timing_rows = plot_inference_times(
@@ -605,13 +624,14 @@ def process_saved_six_method_job(args, root: Path, metrics: tuple[str, ...]) -> 
 
 def process_job(args, root: Path, metrics: tuple[str, ...]) -> dict:
     if args.dimension == 2 and (
-        args.include_resmetamesh or (root / RAW_COMPARISON / "evaluation_result.json").is_file()
+        args.include_resmetamesh or formal_hmonet_artifact(root, RAW_COMPARISON / "evaluation_result.json").is_file()
     ):
         return process_saved_six_method_job(args, root, metrics)
     metadata_path = root / "results.json"
     metadata = load_json(metadata_path) if metadata_path.is_file() else load_json(root / "evaluation_parameters.json")
     shape = tuple(int(value) for value in metadata["grid_shape"])
-    meshes = load_base_meshes(root, shape)
+    shared_root = root.parent if getattr(args, "run_tag", None) else root
+    meshes = load_base_meshes(shared_root, shape, hmonet_root=root)
     ids = boundary_indices(shape)
     exact = meshes["PDE"][ids]
     projection_meshes = {}
@@ -676,6 +696,7 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--dimension", required=True, type=int, choices=(2, 3))
     result.add_argument("--dataset", required=True, type=dataset_name)
+    result.add_argument("--run-tag", help="Read HMONet and save charts under the selected formal tag.")
     result.add_argument("--results-root", type=Path, default=Path("outputs/results"))
     result.add_argument("--training-root", type=Path, default=Path("outputs/training"))
     result.add_argument("--grids", nargs="+", help="Optional folder names, e.g. 101x101")
@@ -696,6 +717,10 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     command = parser()
     args = command.parse_args(argv)
+    if args.run_tag:
+        from src.utils.hmonet_runs import validate_run_tag
+
+        args.run_tag = validate_run_tag(args.run_tag)
     if args.include_resmetamesh and args.dimension != 2:
         command.error("--include-resmetamesh currently uses the saved 2-D evaluations")
     args.results_root = (ROOT / args.results_root).resolve() if not args.results_root.is_absolute() else args.results_root
@@ -712,13 +737,18 @@ def main(argv=None) -> int:
             args.training_root,
             dataset_root,
             args.dimension,
-            args.dataset,
+            args.dataset, args.run_tag,
         )
     jobs = discover_jobs(
         dataset_root,
         tuple(args.grids) if args.grids else None,
         tuple(args.values) if args.values else None,
     )
+    if args.run_tag:
+        jobs = [leaf / args.run_tag for leaf in jobs if (leaf / args.run_tag / "results.json").is_file()]
+    elif jobs and all((leaf / "v1/results.json").is_file() for leaf in jobs):
+        args.run_tag = "v1"
+        jobs = [leaf / args.run_tag for leaf in jobs]
     if not jobs:
         raise FileNotFoundError("No matching completed evaluation parameter directories")
     records, failures = [], []
@@ -732,6 +762,8 @@ def main(argv=None) -> int:
             failures.append({"root": str(root), "error": f"{type(error).__name__}: {error}"})
             print(f"  ERROR: {type(error).__name__}: {error}", flush=True)
     summary_root = dataset_root / "dataset_comparisons"
+    if args.run_tag:
+        summary_root /= args.run_tag
     save_json(summary_root / "comparison_figure_runs.json", {"completed": records, "failures": failures})
     if failures:
         raise RuntimeError(f"{len(failures)} comparison-figure job(s) failed; see {summary_root}")

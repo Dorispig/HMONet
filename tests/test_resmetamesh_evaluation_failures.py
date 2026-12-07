@@ -84,7 +84,7 @@ def test_batch_compares_successful_cases_before_reporting_failure(monkeypatch, t
         return [{"parameter": "0.2", "method_order": ["ResMetaMesh", "TFI"]}]
 
     monkeypatch.setattr(train_evaluate, "main", train_and_evaluate)
-    monkeypatch.setattr(train_evaluate, "existing_evaluation_commands", lambda *args: [["--methods", "tfi"]])
+    monkeypatch.setattr(train_evaluate, "existing_evaluation_commands", lambda *args, **kwargs: [["--methods", "tfi"]])
     monkeypatch.setattr(evaluate_3d, "main", compare)
     with pytest.raises(evaluation_common.EvaluationTasksFailed) as caught:
         run_formal_batch.run_resmetamesh_case(3, "sample", 1, "v1", "cpu", "config.yaml", {})
@@ -112,7 +112,8 @@ def test_resume_reuses_verified_meshes_and_compares_successes(monkeypatch, tmp_p
                 json.dumps({"checkpoint": str(checkpoint)}), encoding="utf-8"
             )
 
-    def existing(dim, names, config_path, settings, models, kind, methods):
+    def existing(dim, names, config_path, settings, models, kind, methods, *, run_tag):
+        assert run_tag == "v1"
         if kind == "final":
             return [["--methods", "resmetamesh", "--resmetamesh-checkpoint", str(checkpoint)]]
         return [["--methods", methods]]

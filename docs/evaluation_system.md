@@ -9,10 +9,10 @@
 python scripts/evaluate/evaluate_2d.py --case air_t_ext_1_500_41_41 --values 0.62 0.65 --grids 101 201 401 --methods tfi,pde,meshonet,pimeshonet,hmonet
 
 # 三维
-python scripts/evaluate/evaluate_3d.py --case swb_a_ext_1_500_11_21_11 --values 0.02 0.34 --grids 11x21x11 21x41x21 --methods tfi,pde,meshonet,pimeshonet,hmonet
+python scripts/evaluate/evaluate_3d.py --case swb_a_ext_2_500_21_21_11 --values 0.02 0.34 --grids 41x41x11 81x81x11 --methods tfi,pde,meshonet,pimeshonet,hmonet
 ```
 
-三维显式网格按 `n_x×n_y×n_z` 写为一个参数，例如 `11x31x11`；只有纯数字 `21 31` 才被解释为两个立方网格。旧式 `--grid-shapes 11x31x11,21x61x21` 仍兼容。只选传统方法时不会生成模型占位文件。方法名称不区分输入大小写；图中顺序固定为 TFI、PDE、MeshONet、PI-MeshONet、HMONet、QG-HMONet、ResMetaMesh。显式 checkpoint 必须与模型和 HMONet 映射模式匹配，错误身份会报错，不会静默替换。
+三维显式网格按 `n_x×n_y×n_z` 写为一个参数，例如 `11x31x11`；只有纯数字 `21 31` 才被解释为两个立方网格。旧式 `--grid-shapes 11x31x11,21x61x21` 仍兼容。只选传统方法时不会生成模型占位文件。方法名称不区分输入大小写；图中按当前方法顺序展示，正式六方法对比中 HMONet 排在 ResMetaMesh 后。显式 checkpoint 必须与模型和 HMONet 映射模式匹配，错误身份会报错，不会静默替换。
 
 YAML case 可直接构造指定参数的精确边界；`--dataset`/`--parameter-index` 用于选择已保存样本。PDE 结果由当前设置求解或从严格匹配缓存复用，不以旧 TFI 文件冒充 PDE。默认要求 PDE 收敛；允许保留未收敛结果时必须在摘要中明确状态。
 
@@ -93,7 +93,7 @@ outputs/
 └── results/2D|3D/        # 正式评估
 ```
 
-参数级评估目录按“维度/数据集/网格规模/参数”组织，包含配置身份、计时、边界误差、`results.json`、各方法目录和比较组。网络方法在目录内区分 raw、映射模式和外部后处理；比较目录名称包含实际参与的方法，不额外嵌套 PI-MeshONet 层级。为控制 Windows 路径长度，硬边界映射目录采用稳定缩写：`RAP`=`rational_affine`，`CR`=`coons_residual`，`CCAP`=`corner_corrected_affine`；比较组中 `H`、`M`、`PI`、`RM` 分别表示 HMONet、MeshONet、PI-MeshONet、ResMetaMesh，`raw` 表示未进行外部边界后处理，`idw` 表示 inverse-distance 后处理。
+参数级评估目录按“维度/数据集/网格规模/参数”组织。HMONet 的单方法网格、含 HMONet 的对比及该标签的汇总写入参数目录下的 `<run-tag>/`，共用单方法结果直接保存在参数目录。详见[正式 HMONet 归档](formal_hmonet_runs.md)。网络方法在目录内区分 raw、映射模式和外部后处理；比较目录名称包含实际参与的方法，不额外嵌套 PI-MeshONet 层级。为控制 Windows 路径长度，硬边界映射目录采用稳定缩写：`RAP`=`rational_affine`，`CR`=`coons_residual`，`CCAP`=`corner_corrected_affine`；比较组中 `H`、`M`、`PI`、`RM` 分别表示 HMONet、MeshONet、PI-MeshONet、ResMetaMesh，`raw` 表示未进行外部边界后处理，`idw` 表示 inverse-distance 后处理。
 
 常见方法目录包含：
 
@@ -132,8 +132,6 @@ experiments/<suite>/
 
 强制重训前应归档或删除同一运行目录的旧 TensorBoard event 文件，否则曲线会叠加。评估目录默认保留 `results.json` 和启用的网格、质量及对比图片；`--no-plots` 不会删除历史图片。
 
-## 局部图
-
 ## 论文多面板图片组装
 
 `scripts/visualize/compose_paper_figure.py` 用于复用已有评估产物并生成论文图。它支持两种输入：`--images` 直接拼接已有 PNG/JPG/TIFF 图片，或 `--mesh-files` 从二维 `mesh.npy` 重新绘制。后者可用 `--dataset <case> --value <parameter>` 重建精确参数边界，并控制网格线、坐标轴、边界线、统一坐标范围、色图范围和单一 colorbar。完整参数字典、输入约束和可直接复用的命令见 [scripts/visualize/README.md](../scripts/visualize/README.md)。
@@ -147,6 +145,8 @@ python scripts/visualize/compose_paper_figure.py --mesh-files pde/mesh.npy hmone
 ```
 
 质量图若采用 `--mesh-files`，脚本会根据全部面板共同确定 `vmin/vmax`，并只绘制一个 colorbar；也可用 `--vmin`、`--vmax`、`--cmap` 显式固定。直接组合已有质量 PNG 时，原图若带有独立 colorbar，应通过 `--crop LEFT TOP RIGHT BOTTOM` 先裁掉原色标，再由脚本添加统一色标。
+
+## 局部图
 
 评估入口可以按物理坐标范围或最差质量单元生成局部图。独立脚本只读取现有非紧凑结果，不重新运行网络：
 

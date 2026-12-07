@@ -16,4 +16,4 @@ python scripts/experiments/run.py ex13 all --gpus 0 3 --tag seeds3 --seeds 20261
 
 `--gpus 3` 将任务依次派到 GPU 3。`--gpus 0 3` 或 `--gpus 0,3` 会按种子和变体动态派发，每张卡同一时间执行一组训练及评估。串行直跑仍可使用 `--device cuda:3`，它和 `--gpus` 互斥。队列默认把任务日志和 `queue_summary.json` 写入 `experiments/ex13/queue_logs/`，可通过 `--queue-log-root` 指定位置。`--queue-terminal-interval` 控制终端每隔多少轮打印进度，默认 500。某组失败后，队列继续运行余下各组，最后统一汇总。
 
-结果位于 `experiments/ex13/r/<dataset>/<tag>/`。其中每个种子和变体保留独立检查点、训练日志及评估结果。`comparison.csv` 汇总相对 Winslow 参考解的内部点 MSE、非法体单元数与占比、PDE 参考网格的非法体单元数、最差 Scaled Jacobian、最大边界误差、生成时间及训练时间。运行中的失败将汇总到 `failures.json`。
+训练日志与检查点位于 `experiments/ex13/<variant>/<dataset>/seed_<seed>/<tag>/`。评估写入 `experiments/ex13/eval/<dataset>/seed_<seed>/<tag>/<variant>/<grid>/<value>/`。跨变体和种子的汇总写入 `experiments/ex13/comparisons/<dataset>/<tag>/`。`comparison.csv` 汇总相对 Winslow 参考解的内部点 MSE、非法体单元数与占比、PDE 参考网格的非法体单元数、最差 Scaled Jacobian、最大边界误差、生成时间及训练时间。运行中的失败将汇总到 `failures.json`。

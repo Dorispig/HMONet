@@ -1127,6 +1127,7 @@ class HMONet3D(_OperatorNet3D):
         local_boundary_dim=32,
         boundary_decoder_hidden_dim=32,
         weight_adapter_hidden_dim=32,
+        projection_coefficient_mode="full",
         **kwargs,
     ):
         if int(branch_mlp_hidden_dim) <= 0:
@@ -1140,6 +1141,11 @@ class HMONet3D(_OperatorNet3D):
         self.trunk_projection_coefficients_enabled = bool(
             trunk_projection_coefficients_enabled
         )
+        if projection_coefficient_mode not in ("full", "geometry_only", "location_only"):
+            raise ValueError(f"Unknown projection coefficient mode: {projection_coefficient_mode!r}")
+        if projection_coefficient_mode == "location_only" and not self.trunk_projection_coefficients_enabled:
+            raise ValueError("location_only requires the trunk projection head")
+        self.projection_coefficient_mode = projection_coefficient_mode
         self.boundary_self_attention_enabled = bool(boundary_self_attention_enabled)
         self.projection_coefficient_min = float(projection_coefficient_min)
         self.branch_mlp_hidden_dim = int(branch_mlp_hidden_dim)
@@ -1291,16 +1297,20 @@ class HMONet3D(_OperatorNet3D):
         return torch.sigmoid(logits)
 
     def projection_coefficients(self, joint_geometry, trunk_features=None):
-        """Return branch coefficients modulated by location-dependent trunk coefficients."""
-        branch = self._activate_projection_coefficients(
-            self.projection_weight_head(self.weight_geometry_adapter(joint_geometry))
-        )
-        if self.trunk_projection_head is None:  # archived checkpoint compatibility
-            return branch.unsqueeze(-2)
+        """Use a unit factor in place of the omitted coefficient head."""
+        mode = self.projection_coefficient_mode
+        if mode != "location_only":
+            branch = self._activate_projection_coefficients(
+                self.projection_weight_head(self.weight_geometry_adapter(joint_geometry))
+            ).unsqueeze(-2)
+            if mode == "geometry_only" or self.trunk_projection_head is None:
+                return branch
         location = self._activate_projection_coefficients(
             self.trunk_projection_head(self.weight_location_adapter(trunk_features))
         )
-        return branch.unsqueeze(-2) * location
+        if mode == "location_only":
+            return location
+        return branch * location
 
     def _forward_hmonet_geometry(self, p_x, p_y, p_z, xi, eta, zeta):
         coordinates = torch.stack((xi, eta, zeta), dim=-1)

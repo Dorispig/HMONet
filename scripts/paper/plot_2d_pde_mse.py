@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import sys
 from statistics import median
 
 import matplotlib
@@ -18,6 +19,11 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.utils.hmonet_runs import formal_hmonet_artifact
+
 RESULTS = ROOT / "outputs" / "results" / "2D"
 FIGURES = ROOT / "paper" / "IEEE" / "figures"
 METHODS = {
@@ -75,7 +81,7 @@ def compare_case(dataset, spec):
             reference = read_grid(folder / "PDE", shape)[1:-1, 1:-1]
             pde_invalid = invalid_cells(folder / "PDE")
             for model, subdir in METHODS.items():
-                model_dir = folder / subdir
+                model_dir = formal_hmonet_artifact(folder, subdir) if model == "HMONet" else folder / subdir
                 grid = read_grid(model_dir, shape)
                 invalid = invalid_cells(model_dir)
                 mse = None if grid is None else float(

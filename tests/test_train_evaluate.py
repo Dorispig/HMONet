@@ -144,6 +144,17 @@ class TestPipeline:
                 / "cah_t_ext_1_500_11_21_11/11x21x11/0.38/.cache/HMONet/CCAP/generation.npz"
             ).read_bytes() == b"mesh"
 
+    def test_formal_hmonet_case_tag_does_not_move_shared_methods(self):
+        from scripts.evaluate.evaluation_common import _job_root
+
+        for dimension, shape in ((2, (101, 101)), (3, (41, 41, 11))):
+            options = {"output_root": "outputs/results", "hmonet_run_tag": "v2",
+                       "methods": ["PDE_Winslow", "HMONet"]}
+            shared = _job_root(dimension, "air", shape, "0.62", options, shared=True)
+            assert _job_root(dimension, "air", shape, "0.62", options) == shared / "v2"
+            options["methods"] = ["PDE_Winslow", "MeshONet"]
+            assert _job_root(dimension, "air", shape, "0.62", options) == shared
+
     def test_evaluate_only_pins_existing_best_checkpoints(self, monkeypatch):
         import scripts.train.train_evaluate as train_evaluate
 
@@ -151,7 +162,7 @@ class TestPipeline:
             root = Path(directory)
             hmonet = (
                 root
-                / "outputs/checkpoints/2D/air/HMONet/CCAP/run/best.pt"
+                / "outputs/checkpoints/2D/air/HMONet/CCAP/20261125_2349/best.pt"
             )
             meshonet = root / "outputs/checkpoints/2D/air/MeshONet/run/best.pt"
             hmonet.parent.mkdir(parents=True)
@@ -170,6 +181,13 @@ class TestPipeline:
             assert command[command.index("--methods") + 1] == "tfi,pde,hmonet,meshonet"
             assert command[command.index("--hmonet-checkpoint") + 1] == str(hmonet.resolve())
             assert command[command.index("--meshonet-checkpoint") + 1] == str(meshonet.resolve())
+            v2 = hmonet.parent.parent / "v2/20261207_1232/best.pt"
+            v2.parent.mkdir(parents=True)
+            v2.touch()
+            assert train_evaluate._find_existing_checkpoint(2, "air", "HMONet", "CCAP", "best", "v1") == hmonet
+            assert train_evaluate._find_existing_checkpoint(2, "air", "HMONet", "CCAP", "best", "v2") == v2
+            assert train_evaluate._find_existing_checkpoint(2, "air", "HMONet", "CCAP", "best", "v3") is None
+
 
     def test_pairing_and_explicit_checkpoints(self):
         with tempfile.TemporaryDirectory() as directory:
