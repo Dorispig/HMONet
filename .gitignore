@@ -55,6 +55,9 @@ tensorboard/
 # Keep suite documentation, frozen baselines, variant definitions and empty markers.
 experiments/**
 !experiments/README.md
+!experiments/geom_v1_commands.md
+!experiments/profiles/
+!experiments/profiles/*.yaml
 !experiments/ex*/
 !experiments/ex*/README.md
 !experiments/ex*/configs/

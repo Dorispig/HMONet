@@ -1,0 +1,2 @@
+extends: [ablation_2d.yaml, ../../profiles/geom_v1_suite_2d.yaml]
+evaluation_grid_shapes: [[101, 101], [201, 201], [401, 401]]

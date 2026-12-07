@@ -55,7 +55,7 @@ def _run(command, *, dry_run):
         subprocess.run(command, cwd=ROOT, check=True)
 
 
-def _row(root, evaluation_root, shape, value, summary):
+def _row(root, evaluation_root, shape, value, summary, *, checkpoint=None):
     leaf = evaluation_root / shape / f"{value:g}"
     record = _json(leaf / "results.json")
     if not {"PDE_Winslow", "HMONet"} <= record["metrics"].keys():
@@ -81,7 +81,7 @@ def _row(root, evaluation_root, shape, value, summary):
         "generation_seconds": record["timings"]["HMONet"]["total_model_seconds"],
         "training_seconds": summary["training_time_seconds"],
         "best_epoch": summary["best_epoch"],
-        "checkpoint": str(root / "checkpoints/best.pt"),
+        "checkpoint": str(checkpoint or root / "checkpoints/best.pt"),
     }
 
 
@@ -178,11 +178,35 @@ def _run_queued(args, gpu_ids, home, selected):
         return records
 
 
+def _completed_protocol_run(root, request):
+    marker = root / "training_protocol.json"
+    checkpoint = root / "checkpoints/best.pt"
+    summary = root / "training/training_summary.json"
+    if not (marker.is_file() and checkpoint.is_file() and summary.is_file()):
+        return False
+    try:
+        return _json(marker) == request
+    except (OSError, ValueError):
+        return False
+
+
+def _matching_ex11_e1(profile, request):
+    """Reuse a completed ex11 e1 checkpoint only when the training protocols match."""
+    tag = profile.get("reuse_ex11_e1_tag")
+    if not tag or request["mapping"] != "CCAP":
+        return None
+    source = (
+        ROOT / "experiments/ex11/3D/e1_geometry_only" / request["dataset"]
+        / f"seed_{request['seed']}" / tag
+    )
+    return source if _completed_protocol_run(source, request) else None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variants", nargs="*", metavar="VARIANT", help="baseline, e1, or all (default).")
-    parser.add_argument("--dataset", default=DEFAULT_DATASET)
-    parser.add_argument("--seed", "--seeds", nargs="+", type=int, default=[20261030])
+    parser.add_argument("--dataset")
+    parser.add_argument("--seed", "--seeds", nargs="+", type=int)
     device = parser.add_mutually_exclusive_group()
     device.add_argument("--device", help="Run serially on a single device (default: cuda:0).")
     device.add_argument("--gpus", nargs="+", help="Dynamic queue, for example --gpus 0 3 or --gpus 0,3.")
@@ -201,6 +225,11 @@ def main(argv=None):
     cases = yaml.safe_load(EVALUATE_CONFIG.read_text(encoding="utf-8"))["cases"]
     if not re.fullmatch(r"[A-Za-z0-9_-]+", args.tag):
         parser.error("--tag may contain letters, digits, underscores and hyphens.")
+    experiment_root = ROOT / "experiments/ex13"
+    profile_path = experiment_root / "configs/geom_v1.yaml"
+    profile = yaml.safe_load(profile_path.read_text(encoding="utf-8")) if args.tag == "geom_v1" else {}
+    args.dataset = args.dataset or profile.get("dataset", DEFAULT_DATASET)
+    args.seed = args.seed or profile.get("seeds", [20261030])
     if args.dataset not in cases or "_ext_2_" not in args.dataset:
         parser.error("--dataset must be a formal version-2 extrapolation case.")
     if args.epochs is not None and args.epochs < 1:
@@ -212,7 +241,6 @@ def main(argv=None):
     values = [float(value) for value in case["values"]]
     selected = VARIANTS if not args.variants or "all" in args.variants else args.variants
     selected = dict.fromkeys(selected)
-    experiment_root = ROOT / "experiments/ex13"
     home = experiment_root / "comparisons" / args.dataset / args.tag
     if args.queue_terminal_interval < 1:
         parser.error("--queue-terminal-interval must be positive.")
@@ -235,13 +263,20 @@ def main(argv=None):
                 "epochs": args.epochs, "formal_train_config_sha256": train_hash,
             }
             marker = root / "training_protocol.json"
-            checkpoint = root / "checkpoints/best.pt"
+            mode = profile.get("projection_coefficient_mode")
+            if mode:
+                request["projection_coefficient_mode"] = mode
+            source = None if root.exists() else _matching_ex11_e1(profile, request)
+            checkpoint = (source or root) / "checkpoints/best.pt"
+            summary_path = (source or root) / "training/training_summary.json"
             train = [
                 sys.executable, "scripts/train/train_3d.py", "--config", str(TRAIN_CONFIG),
                 "--dataset", args.dataset, "--model", "hmonet", "--device", args.device,
                 "--seed", str(seed), "--flat-run-root", str(root),
                 "--hmonet-mapping-mode", mapping,
             ]
+            if mode:
+                train += ["--projection-coefficient-mode", mode]
             if args.epochs is not None:
                 train += ["--epochs", str(args.epochs)]
             evaluate = [
@@ -253,17 +288,21 @@ def main(argv=None):
                 "--output-root", str(evaluation_root), "--output-layout", "case_root",
                 "--no-compact-outputs", "--volume-evaluation", "--middle-sections", "z_mid",
             ]
+            reference = profile.get("reference_results_root")
+            if reference:
+                evaluate += ["--reference-results-root", str(ROOT / reference)]
+            reusable = source is not None or _completed_protocol_run(root, request)
             if args.dry_run:
-                if not args.evaluate_only:
+                if reusable:
+                    print(f"Reusing {checkpoint}", flush=True)
+                elif not args.evaluate_only:
                     _run(train, dry_run=True)
                 if not args.train_only:
                     _run(evaluate, dry_run=True)
                 continue
             base = {"dataset": args.dataset, "seed": seed, "variant": variant, "mapping": mapping}
             try:
-                if marker.exists():
-                    if _json(marker) != request or not checkpoint.is_file():
-                        raise ValueError(f"Incompatible or missing checkpoint in {root}; use another tag.")
+                if reusable:
                     print(f"Reusing {checkpoint}", flush=True)
                 elif args.evaluate_only or root.exists():
                     raise ValueError(f"No completed matching training in {root}; check the tag and epoch cap.")
@@ -272,7 +311,7 @@ def main(argv=None):
                     if not checkpoint.is_file():
                         raise FileNotFoundError(checkpoint)
                     _write_json(marker, request)
-                summary = _json(root / "training/training_summary.json")
+                summary = _json(summary_path)
                 if not args.train_only:
                     try:
                         _run(evaluate, dry_run=False)
@@ -292,7 +331,7 @@ def main(argv=None):
                 for value in values:
                     row = {**base, "grid": shape, "value": value}
                     try:
-                        row.update(_row(root, evaluation_root, shape, value, summary))
+                        row.update(_row(root, evaluation_root, shape, value, summary, checkpoint=checkpoint))
                     except (OSError, ValueError, KeyError) as error:
                         row.update(status="failed", error=str(error))
                         failures.append(row)

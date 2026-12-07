@@ -1,0 +1,5 @@
+dataset: run_e_ext_2_500_41_41_11
+seeds: [20261030]
+projection_coefficient_mode: geometry_only
+reuse_ex11_e1_tag: v1
+reference_results_root: outputs/results

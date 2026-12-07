@@ -281,6 +281,24 @@ def dataset_grid(path: Path) -> tuple[int, int]:
     return shape
 
 
+def suite_configuration_path(suite_root, tag, configured=None):
+    """Select a checked-in tag profile when this suite declares one."""
+    root = suite_root / "configs"
+    profile = root / "geom_v1.yaml"
+    if configured is not None:
+        return configured.resolve()
+    if tag == "geom_v1" and profile.is_file():
+        return profile
+    return root / "ablation_2d.yaml"
+
+
+def apply_training_profile(args, config):
+    profile = config.get("training_profile", {})
+    args.training_config = resolve_project_path(profile.get("config", args.baseline_config))
+    args.training_reuse_roots = [resolve_project_path(path) for path in profile.get("reuse_training_from", ())]
+    args.reference_results_root = profile.get("reference_results_root")
+
+
 def apply_suite_evaluation_grid_defaults(args, config: dict) -> None:
     shapes = config.get("evaluation_grid_shapes")
     if shapes and not args.evaluation_grid_shapes:
@@ -1590,6 +1608,8 @@ def evaluate_one(args, dataset: Path, summary: dict, evaluation_root: Path):
     ]
     if _retain_ex11_e1_mesh(args):
         command += ["--reference-results-root", str(ROOT / "outputs/results"), "--require-reference-results"]
+    elif getattr(args, "reference_results_root", None):
+        command += ["--reference-results-root", str(resolve_project_path(args.reference_results_root))]
     if settings["quality_plots"]:
         command += ["--quality-plots", *map(str, settings["quality_plots"])]
     if model in {"hmonet", "qghmonet"}:
@@ -2762,6 +2782,9 @@ def execute(args, config, variants: list[Variant]):
                 cache_roots = list(
                     dict.fromkeys((cache_root, baseline_cache_root))
                 )
+                training_cache_roots = list(dict.fromkeys((
+                    *cache_roots, *getattr(args, "training_reuse_roots", ()),
+                )))
                 external_baseline = baseline_cache_root != cache_root
                 baseline_key = (name, seed)
                 if (
@@ -2833,7 +2856,7 @@ def execute(args, config, variants: list[Variant]):
                         if selected_metadata.get("training_fingerprint") == fingerprint:
                             reusable = selected
                     if reusable is None:
-                        for search_root in cache_roots:
+                        for search_root in training_cache_roots:
                             reusable = find_reusable_training(
                                 search_root, fingerprint, identity
                             )
@@ -3410,7 +3433,7 @@ def main(argv=None):
     if args.experiment_set == "ex11":
         suite_root /= "2D"
     args.experiment_root = (args.experiment_root or suite_root).resolve()
-    args.config = (args.config or suite_root / "configs/ablation_2d.yaml").resolve()
+    args.config = suite_configuration_path(suite_root, args.run_tag, args.config)
     if args.ablation != BASELINE_ABLATION and not default_experiment_config(
         args.ablation, args.experiment_root
     ).is_file():
@@ -3465,12 +3488,12 @@ def main(argv=None):
             "All ablations use one frozen baseline. --train-config must equal "
             "--baseline-config; update the selected experiment set baseline/experiment.yaml instead."
         )
-    args.training_config = args.baseline_config.resolve()
+    apply_training_profile(args, config)
     if args.ablation != BASELINE_ABLATION:
-        if declared_baseline and declared_baseline != args.training_config:
+        if declared_baseline and declared_baseline != args.baseline_config:
             raise ValueError(
                 f"{definition_path} declares baseline {declared_baseline}, but the "
-                f"active baseline is {args.training_config}."
+                f"selected suite baseline is {args.baseline_config}."
             )
         if declared_evaluation and declared_evaluation != args.evaluate_config.resolve():
             raise ValueError(

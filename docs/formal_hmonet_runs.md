@@ -28,6 +28,8 @@ python scripts/train/migrate_hmonet_runs.py --dimension 3
 
 同一工况下，Raw、Direct、IDW 的联合对比通过后处理组合继续区分。只运行 HMONet 时，匹配的对照网格、质量和计时均从共用目录读取。若共用网格存在但指定的后处理或检查点不匹配，先单独对对应模型补做该评估。
 
+正式配置采用 `v2` 时，可按 [geom_v1 消融补跑顺序](../experiments/geom_v1_commands.md) 更新论文所需的对照。
+
 ## 从已评估结果绘制柱状图
 
 在已保存对照方法的 Raw、Direct、IDW 结果后，可以为指定标签生成二维六方法质量和耗时对比。柱状图保存在相应标签的 `summary_comparisons/six_methods`。

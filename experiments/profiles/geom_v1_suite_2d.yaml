@@ -1,0 +1,10 @@
+# Paths in this block are relative to the repository root.
+training_profile:
+  config: experiments/profiles/geom_v1_train_2d.yaml
+  reuse_training_from:
+    - experiments/ex11/2D/e1_geometry_only
+    - experiments/ex1/baseline
+    - experiments/ex6/baseline
+    - experiments/ex10/baseline
+    - experiments/ex12/baseline
+  reference_results_root: outputs/results

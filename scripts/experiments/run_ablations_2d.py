@@ -567,7 +567,7 @@ def main(argv=None):
     if args.experiment_set == "ex11":
         suite_root /= "2D"
     args.experiment_root = (args.experiment_root or suite_root).resolve()
-    args.config = (args.config or suite_root / "configs/ablation_2d.yaml").resolve()
+    args.config = run_ablation_2d.suite_configuration_path(suite_root, args.run_tag, args.config)
     if args.train_only and args.evaluate_only:
         raise ValueError("--train-only and --evaluate-only are mutually exclusive")
     available = tuple(
@@ -607,6 +607,8 @@ def main(argv=None):
         )
     ).resolve()
     config = run_ablation_2d._load_yaml_mapping(args.config)
+    if config.get("training_profile"):
+        run_ablation_2d.apply_training_profile(args, config)
     run_ablation_2d.apply_suite_evaluation_grid_defaults(args, config)
     if args.standalone and run_ablation_2d.BASELINE_ABLATION in selected:
         raise ValueError("--standalone requires selecting variants without baseline")

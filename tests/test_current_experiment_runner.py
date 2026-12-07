@@ -132,3 +132,43 @@ def test_common_arguments_keep_dataset_seed_grid_and_tag():
     command = _forward_common_arguments(args, "rational_affine")
     for value in ("one", "101x101", "paper", "rational_affine"):
         assert value in command
+
+
+def test_geom_profile_reaches_ex1_variants_with_a_declared_baseline(monkeypatch):
+    captured = {}
+
+    def capture(args, config, variants):
+        captured.update(
+            mode=_load_yaml_mapping(args.training_config)["model"]["hmonet"]["projection_coefficient_mode"],
+            grids=run_ablation_2d.evaluation_grid_shapes(args),
+            mapping=_variant_options(variants[0].overrides)["hmonet_mapping_mode"],
+        )
+
+    monkeypatch.setattr(run_ablation_2d, "execute", capture)
+    run_ablation_2d.main([
+        "--experiment-set", "ex1", "--ablation", "coons_residual", "--run-tag", "geom_v1",
+    ])
+    assert captured == {
+        "mode": "geometry_only", "grids": [(101, 101), (201, 201), (401, 401)],
+        "mapping": "coons_residual",
+    }
+
+
+def test_ex13_geometry_profile_applies_to_both_variants(tmp_path, monkeypatch):
+    from scripts.experiments import run_hard_boundary_3d as ex13
+
+    relative = Path("experiments/ex13/configs/geom_v1.yaml")
+    profile = tmp_path / relative
+    profile.parent.mkdir(parents=True)
+    profile.write_text((ROOT / relative).read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(ex13, "ROOT", tmp_path)
+    commands = []
+    monkeypatch.setattr(ex13, "_run", lambda command, **_: commands.append(command))
+    ex13.main(["all", "--tag", "geom_v1", "--dry-run"])
+    training = [command for command in commands if command[1] == "scripts/train/train_3d.py"]
+    assert len(training) == 2
+    assert {command[command.index("--hmonet-mapping-mode") + 1] for command in training} == {
+        "CCAP", "coons_residual",
+    }
+    assert all(command[command.index("--projection-coefficient-mode") + 1] == "geometry_only"
+               for command in training)

@@ -21,6 +21,8 @@ ex1–ex10、ex12 和 ex14 为二维实验，ex13 为三维实验，ex11 同时�
 
 `ex1`、`ex2`、`ex4`、`ex9`、`ex10`、`ex11` 和 `ex12` 的基线直接继承当前二维正式 HMONet 配置。`ex3`、`ex5`、`ex6`、`ex7` 和 `ex8` 使用各自 README 中定义的受控基线。
 
+切换正式 HMONet 到仅几何系数后，见 [geom_v1 消融配置与补跑顺序](geom_v1_commands.md)。
+
 ## 统一命令
 
 ```bash

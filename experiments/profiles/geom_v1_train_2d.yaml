@@ -1,0 +1,5 @@
+# Same training protocol as formal 2-D HMONet v2.
+extends: ../../configs/2D/train.yaml
+model:
+  hmonet:
+    projection_coefficient_mode: geometry_only
