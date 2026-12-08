@@ -1,0 +1,10 @@
+extends: ablation_2d.yaml
+datasets: [air_t_ext_1_500_41_41]
+evaluation_grid_shapes: [[101, 101], [201, 201], [401, 401]]
+training_profile:
+  config: experiments/profiles/formal_v1_train_2d.yaml
+  reference_results_root: outputs/results
+variant_overrides:
+  e1_6_fd0_008: [--pde-fd-step, "0.008", "0.008"]
+  e1_8_fd0_03: [--pde-fd-step, "0.03", "0.03"]
+  e1_4_fd0_05: [--pde-fd-step, "0.05", "0.05"]

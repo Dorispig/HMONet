@@ -200,14 +200,14 @@ def baseline_experiment_root(baseline_config: Path, fallback: Path) -> Path:
     return fallback.resolve()
 
 
-def variants_from_definition(definition: dict) -> list[Variant]:
+def variants_from_definition(definition: dict, profile_overrides=None) -> list[Variant]:
     """Build variants from an experiment-local YAML definition."""
     items = definition.get("variants", [])
     variants = []
     for item in items:
         if not isinstance(item, dict) or not item.get("name"):
             raise ValueError("Every experiment variant needs a non-empty name")
-        overrides = item.get("overrides", [])
+        overrides = (profile_overrides or {}).get(item["name"], item.get("overrides", []))
         if not isinstance(overrides, list) or not all(
             isinstance(value, (str, int, float, bool)) for value in overrides
         ):
@@ -297,6 +297,7 @@ def apply_training_profile(args, config):
     args.training_config = resolve_project_path(profile.get("config", args.baseline_config))
     args.training_reuse_roots = [resolve_project_path(path) for path in profile.get("reuse_training_from", ())]
     args.reference_results_root = profile.get("reference_results_root")
+    args.variant_overrides = config.get("variant_overrides")
 
 
 def apply_suite_evaluation_grid_defaults(args, config: dict) -> None:
@@ -3510,7 +3511,11 @@ def main(argv=None):
         raise ValueError("At least one random seed is required")
     args.dataset = datasets
     args.seeds = list(map(int, seeds))
-    configured_variants = variants_from_definition(definition)
+    if args.variant_overrides is not None and args.ablation not in (
+        BASELINE_ABLATION, *args.variant_overrides
+    ):
+        raise ValueError(f"{args.ablation} is outside the {args.run_tag} experiment profile")
+    configured_variants = variants_from_definition(definition, args.variant_overrides)
     if args.ablation != BASELINE_ABLATION and definition_path is not None:
         reject_embedded_baseline_variants(configured_variants, definition_path)
     if args.ablation == BASELINE_ABLATION:

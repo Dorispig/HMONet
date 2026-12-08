@@ -281,7 +281,9 @@ def _configured_variants(args, ablation: str):
         return [run_ablation_2d.Variant("baseline", "baseline", ())]
     definition_path = args.experiment_root / ablation / "experiment.yaml"
     definition = run_ablation_2d._load_yaml_mapping(definition_path)
-    variants = run_ablation_2d.variants_from_definition(definition)
+    variants = run_ablation_2d.variants_from_definition(
+        definition, getattr(args, "variant_overrides", None)
+    )
     if not variants:
         raise ValueError(
             f"{definition_path} must explicitly declare at least one variant"
@@ -570,6 +572,8 @@ def main(argv=None):
     args.config = run_ablation_2d.suite_configuration_path(suite_root, args.run_tag, args.config)
     if args.train_only and args.evaluate_only:
         raise ValueError("--train-only and --evaluate-only are mutually exclusive")
+    config = run_ablation_2d._load_yaml_mapping(args.config)
+    profile_variants = config.get("variant_overrides")
     available = tuple(
         path.name
         for path in sorted(args.experiment_root.iterdir(), key=_natural_experiment_key)
@@ -577,6 +581,7 @@ def main(argv=None):
             path.is_dir()
             and path.name != run_ablation_2d.BASELINE_ABLATION
             and (path / "experiment.yaml").is_file()
+            and (profile_variants is None or path.name in profile_variants)
         )
     )
     args.ablations = resolve_experiment_aliases(args.ablations, args.experiment_root, available)
@@ -606,9 +611,7 @@ def main(argv=None):
             else ROOT / "configs/2D/evaluate.yaml"
         )
     ).resolve()
-    config = run_ablation_2d._load_yaml_mapping(args.config)
-    if config.get("training_profile"):
-        run_ablation_2d.apply_training_profile(args, config)
+    run_ablation_2d.apply_training_profile(args, config)
     run_ablation_2d.apply_suite_evaluation_grid_defaults(args, config)
     if args.standalone and run_ablation_2d.BASELINE_ABLATION in selected:
         raise ValueError("--standalone requires selecting variants without baseline")
