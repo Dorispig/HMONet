@@ -39,7 +39,7 @@ python scripts/experiments/run.py ex13 all --seed 20261030 --tag geom_v1 --gpus 
 
 ### 5. ex12 均匀采样点数
 
-在 AIR 和 RUN 上依次比较 400 点基线及 100、200、600、800 点四组。每个数据集跑完全部所选组再处理下一个。评估使用各自的两个外推参数及 101、201 两档节点规模。
+在 AIR 和 RUN 上依次比较 400 点基线及 100、200、600、800、1000、1200、1500 点七组。每个数据集跑完全部所选组再处理下一个。评估使用各自的两个外推参数及 101、201 两档节点规模。
 
 ```bash
 python scripts/experiments/run.py ex12 baseline all --seed 20261030 --tag geom_v1 --device cuda:0 --continue-on-error

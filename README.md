@@ -72,11 +72,11 @@ python scripts/train/run_formal_batch.py --dimension 3 --resmetamesh-only --eval
 
 ## 消融实验
 
-[消融入口](experiments/README.md)列出 ex1–ex14、共用参数和输出目录，各实验目录提供自己的配置和命令。示例的数据集、评估参数和网格与 ex1 说明一致。先用下面第一条命令准备该套件使用的 21×21 节点数据。三维 CCAP 与 TFI 加残差的运行方式见 [ex13](experiments/ex13/README.md)。
+[消融入口](experiments/README.md)列出 ex1–ex14、共用参数和输出目录，各实验目录提供自己的配置和命令。示例的数据集、评估参数和网格与 ex1 说明一致。如果还没有正式翼型数据集，可先用下面第一条命令生成。三维 CCAP 与 TFI 加残差的运行方式见 [ex13](experiments/ex13/README.md)。
 
 ```bash
-python src/data/generation/make_dataset_parametric_2d.py --family air_t --split ext --size 500 --version 1 --nx 21 --ny 21
-python scripts/experiments/run.py ex1 baseline all --dataset air_t_ext_1_500_21_21 --seed 20261030 --grids 101 201 401 --values 0.62 0.65 --tag v1
+python src/data/generation/make_dataset_parametric_2d.py --family air_t --split ext --size 500 --version 1 --nx 41 --ny 41
+python scripts/experiments/run.py ex1 baseline coons_residual --dataset air_t_ext_1_500_41_41 --seed 20261030 --grids 101 201 401 --values 0.62 0.65 --tag v1_1 --device cuda:0
 ```
 
 `all` 选择套件内变体，`baseline` 单独指定。可加 `--train-only` 或 `--evaluate-only` 执行单阶段。消融实验数据集与正式实验可能使用不同的边界离散点数，按该套件 README 中的完整数据集名准备数据。

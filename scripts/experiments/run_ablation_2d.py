@@ -284,10 +284,10 @@ def dataset_grid(path: Path) -> tuple[int, int]:
 def suite_configuration_path(suite_root, tag, configured=None):
     """Select a checked-in tag profile when this suite declares one."""
     root = suite_root / "configs"
-    profile = root / "geom_v1.yaml"
     if configured is not None:
         return configured.resolve()
-    if tag == "geom_v1" and profile.is_file():
+    profile = root / f"{validate_run_tag(tag)}.yaml"
+    if profile.is_file():
         return profile
     return root / "ablation_2d.yaml"
 

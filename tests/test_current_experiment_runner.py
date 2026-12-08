@@ -154,6 +154,50 @@ def test_geom_profile_reaches_ex1_variants_with_a_declared_baseline(monkeypatch)
     }
 
 
+def test_ex1_v1_1_matches_formal_v1_except_for_boundary_mapping(monkeypatch):
+    from scripts.experiments import run
+
+    formal_path = ROOT / "configs/2D/train.yaml"
+    full_mode = _load_yaml_mapping(formal_path)["hmonet_run_profiles"]["v1"]
+    dataset_name = "air_t_ext_1_500_41_41"
+    dataset = ROOT / "data/raw/2D" / dataset_name
+    seed = 20261030
+    baseline = Variant("baseline", "baseline", ())
+    formal = Variant("formal", "formal", ("--projection-coefficient-mode", full_mode))
+    monkeypatch.setattr(run_ablation_2d, "dataset_grid", lambda _: (41, 41))
+    monkeypatch.setattr(run_ablation_2d, "_dataset_digest", lambda _: "test-dataset")
+    expected_fingerprint, expected = run_ablation_2d.effective_training_identity(
+        SimpleNamespace(training_config=formal_path), dataset, formal, seed
+    )
+    observed = {}
+
+    def capture(args, config, variants):
+        assert args.run_tag == "v1_1"
+        assert config["datasets"] == [dataset_name]
+        assert config["seeds"] == [seed]
+        assert run_ablation_2d.evaluation_grid_shapes(args) == [
+            (101, 101), (201, 201), (401, 401)
+        ]
+        cases = _load_yaml_mapping(args.evaluate_config)["cases"]
+        formal_cases = _load_yaml_mapping(ROOT / "configs/2D/evaluate.yaml")["cases"]
+        assert cases[dataset_name] == formal_cases[dataset_name]
+        for variant in variants:
+            observed[variant.name] = run_ablation_2d.effective_training_identity(
+                args, dataset, variant, seed
+            )
+        return []
+
+    monkeypatch.setattr(run_ablation_2d, "execute", capture)
+    run.main(["ex1", "baseline", "coons_residual", "--tag", "v1_1", "--dry-run"])
+    assert observed[baseline.name] == (expected_fingerprint, expected)
+
+    coons_config = observed["coons_residual"][1]
+    expected["effective_training_config"]["model"]["hmonet"]["hmonet_mapping_mode"] = (
+        "coons_residual"
+    )
+    assert coons_config == expected
+
+
 def test_ex13_geometry_profile_applies_to_both_variants(tmp_path, monkeypatch):
     from scripts.experiments import run_hard_boundary_3d as ex13
 

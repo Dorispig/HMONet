@@ -10,6 +10,14 @@ cases:
     train_grid: [21, 21]
     grid_shapes: [[101, 101], [201, 201], [401, 401]]
     fixed_parameters: {radius: 1.0, m: 0.02, p: 0.4, c: 1.0, center: [0.0, 0.0]}
+  air_t_ext_1_500_41_41:
+    boundary_type: circle_airfoil_t
+    split: extrapolation
+    parameter: t
+    values: [0.62, 0.65]
+    train_grid: [41, 41]
+    grid_shapes: [[101, 101], [201, 201], [401, 401]]
+    fixed_parameters: {radius: 1.0, m: 0.02, p: 0.4, c: 1.0, center: [0.0, 0.0]}
   run_ext_1_500_41_41:
     boundary_type: rounded_u_notch
     split: extrapolation

@@ -1,0 +1,5 @@
+# Current formal 2-D HMONet v1. Ablation tags only control storage.
+extends: ../../configs/2D/train.yaml
+model:
+  hmonet:
+    projection_coefficient_mode: full
