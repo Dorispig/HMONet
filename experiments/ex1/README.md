@@ -42,3 +42,5 @@ python scripts/experiments/run.py ex1 coons_residual --dimension 3 --dataset run
 ```
 
 默认评估 1.52、1.55，以及 41×41×11、81×81×11 两档节点规模。生成的 `comparisons/<dataset>/<tag>/comparison.csv` 给出内部 MSE、非法单元数、最差 Scaled Jacobian 和生成时间。基线计时采用正式归档的测量结果。如需比较速度，须在同一设备上按同一协议重新计时。加 `--dry-run` 可预演，加 `--evaluate-only` 可用完成训练的 TFI 加残差权重补评估。
+
+三维 TFI 加残差按原公式在关联面上直接计算棱和角点，继续使用相同的参数面、采样与差分配置。已有权重仍可评估。若同一标签下只有已记录的训练失败且没有权重或完成记录，再执行同一条命令会归档这次未完成的输出，然后沿用原标签重跑。

@@ -37,6 +37,7 @@ from src.data.backend.parametric_torch import (
     evaluate_boundary_curves_torch,
     evaluate_boundary_surfaces_torch,
     evaluate_selected_boundary_surfaces_torch,
+    evaluate_surfaces_torch,
 )
 
 # ============================================================
@@ -1509,6 +1510,51 @@ class HMONet3D(_OperatorNet3D):
         )
         return result.squeeze(0) if unbatched else result
 
+    @staticmethod
+    def _exact_coons_edges_and_corners(boundaries, xi, eta, zeta):
+        """Evaluate the incident faces used in the Gordon--Hall corrections."""
+        batch, points = xi.shape
+        zero, one = torch.zeros_like(xi), torch.ones_like(xi)
+
+        # Each x face supplies four edges and four corners in (eta, zeta).
+        corner_eta = xi.new_tensor((0, 1, 0, 1)).expand(batch, -1)
+        corner_zeta = xi.new_tensor((0, 0, 1, 1)).expand(batch, -1)
+        x_u = torch.cat((zero, one, eta, eta, corner_eta), dim=1)
+        x_v = torch.cat((zeta, zeta, zero, one, corner_zeta), dim=1)
+        # Each y face supplies two remaining edges in (xi, zeta).
+        y_u = torch.cat((xi, xi), dim=1)
+        y_v = torch.cat((zero, one), dim=1)
+        if hasattr(boundaries, "project_torch"):
+            x_min, x_max = boundaries.project_torch(
+                torch.zeros_like(x_u), x_u, x_v
+            )[..., :2, :].unbind(-2)
+            y_min, y_max = boundaries.project_torch(
+                y_u, torch.zeros_like(y_u), y_v
+            )[..., 2:4, :].unbind(-2)
+        else:
+            if not isinstance(boundaries, (tuple, list)):
+                boundaries = (boundaries,) * batch
+            x_faces = [getattr(boundary, name)
+                       for name in ("x_min", "x_max") for boundary in boundaries]
+            y_faces = [getattr(boundary, name)
+                       for name in ("y_min", "y_max") for boundary in boundaries]
+            x_min, x_max = evaluate_surfaces_torch(
+                x_faces, torch.cat((x_u, x_u)), torch.cat((x_v, x_v))
+            ).split(batch)
+            y_min, y_max = evaluate_surfaces_torch(
+                y_faces, torch.cat((y_u, y_u)), torch.cat((y_v, y_v))
+            ).split(batch)
+
+        x_min_edges = x_min[:, :-4].reshape(batch, 4, points, 3).unbind(1)
+        x_max_edges = x_max[:, :-4].reshape(batch, 4, points, 3).unbind(1)
+        y_min_edges = y_min.reshape(batch, 2, points, 3).unbind(1)
+        y_max_edges = y_max.reshape(batch, 2, points, 3).unbind(1)
+        # X varies first in the existing corner order.
+        corners = torch.stack((x_min[:, -4:], x_max[:, -4:]), dim=2).flatten(1, 2)
+        edges = tuple(value for pair in zip(x_min_edges, x_max_edges) for value in pair)
+        edges += tuple(value for pair in zip(y_min_edges, y_max_edges) for value in pair)
+        return edges, corners.unbind(1)
+
     def evaluate_coons_points(
         self,
         p_x,
@@ -1521,7 +1567,6 @@ class HMONet3D(_OperatorNet3D):
     ):
         """Evaluate exact Gordon--Hall TFI: face blend - edge blend + corners."""
         unbatched = p_x.dim() == 1
-        g = self._boundary_grid(p_x, p_y, p_z)
         if unbatched:
             xi, eta, zeta = xi[None], eta[None], zeta[None]
         f = self.project(
@@ -1547,58 +1592,7 @@ class HMONet3D(_OperatorNet3D):
         if boundary_geometry is not None:
             # Gordon--Hall cancellation requires exact shared edges as well as
             # exact faces. Interpolating sampled edges breaks curved-face BCs.
-            zero, one = torch.zeros_like(xi), torch.ones_like(xi)
-            edge_queries = (
-                (zero, zero, zeta),
-                (one, zero, zeta),
-                (zero, one, zeta),
-                (one, one, zeta),
-                (zero, eta, zero),
-                (one, eta, zero),
-                (zero, eta, one),
-                (one, eta, one),
-                (xi, zero, zero),
-                (xi, one, zero),
-                (xi, zero, one),
-                (xi, one, one),
-            )
-            corners = (
-                xi.new_tensor(
-                    [
-                        [0, 0, 0],
-                        [1, 0, 0],
-                        [0, 1, 0],
-                        [1, 1, 0],
-                        [0, 0, 1],
-                        [1, 0, 1],
-                        [0, 1, 1],
-                        [1, 1, 1],
-                    ]
-                )
-                .unsqueeze(0)
-                .expand(xi.shape[0], -1, -1)
-            )
-            queries = torch.cat(
-                [
-                    torch.cat([torch.stack(q, -1) for q in edge_queries], dim=1),
-                    corners,
-                ],
-                dim=1,
-            )
-            faces = evaluate_boundary_surfaces_torch(
-                boundary_geometry, *queries.unbind(-1)
-            )
-            face_ids = torch.tensor(
-                [0, 1, 0, 1, 0, 1, 0, 1, 2, 3, 2, 3], device=xi.device
-            ).repeat_interleave(xi.shape[1])
-            face_ids = torch.cat(
-                [face_ids, torch.tensor([0, 1, 0, 1, 0, 1, 0, 1], device=xi.device)]
-            )
-            values = faces.gather(
-                2, face_ids[None, :, None, None].expand(xi.shape[0], -1, 1, 3)
-            ).squeeze(2)
-            e = values[:, :-8].reshape(xi.shape[0], 12, xi.shape[1], 3).unbind(1)
-            c = values[:, -8:].unbind(1)
+            e, c = self._exact_coons_edges_and_corners(boundary_geometry, xi, eta, zeta)
             edge = (
                 (1 - u) * (1 - v) * e[0]
                 + u * (1 - v) * e[1]
@@ -1624,6 +1618,7 @@ class HMONet3D(_OperatorNet3D):
                 + u * v * w * c[7][:, None]
             )
         else:
+            g = self._boundary_grid(p_x, p_y, p_z)
             iw = lambda edge, t: self._interp1(edge, t)
             edge = (
                 (1 - u) * (1 - v) * iw(g[:, :, 0, 0], zeta)

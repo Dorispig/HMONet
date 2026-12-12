@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import time_ns
 
 import numpy as np
 import yaml
@@ -237,6 +238,40 @@ def _completed_protocol_run(root, request):
         return False
 
 
+def _can_retry_empty_run(root, home, case):
+    """Allow a same-tag retry only after a recorded training failure without weights."""
+    if not root.is_dir() or not (home / "failures.json").is_file():
+        return False
+    if any(root.rglob("*.pt")) or any(root.rglob("*.pth")):
+        return False
+    if any((root / entry).exists() for entry in (
+        "training_protocol.json", "training/training_summary.json"
+    )):
+        return False
+    try:
+        return any(
+            all(record.get(key) == value for key, value in case.items())
+            and (record.get("stage") == "training"
+                 or "scripts/train/train_3d.py" in record.get("error", ""))
+            for record in _json(home / "failures.json")
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _archive_empty_run(root, experiment_root):
+    source = root.resolve()
+    experiment_root = experiment_root.resolve()
+    relative = source.relative_to(experiment_root)
+    archive = experiment_root / ".interrupted" / relative.with_name(
+        f"{relative.name}_{time_ns()}"
+    )
+    if source != root or archive.resolve() != archive or not archive.is_relative_to(experiment_root):
+        raise ValueError(f"Unexpected incomplete-run directory: {root}")
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    return root.rename(archive)
+
+
 def _matching_ex11_e1(profile, request):
     """Reuse a completed ex11 e1 checkpoint only when the training protocols match."""
     tag = profile.get("reuse_ex11_e1_tag")
@@ -354,22 +389,28 @@ def main(argv=None):
                 evaluate += ["--reference-results-root", str(FORMAL_RESULTS), "--require-reference-results"]
             elif reference:
                 evaluate += ["--reference-results-root", str(ROOT / reference)]
+            base = {"dataset": args.dataset, "seed": seed, "variant": variant, "mapping": mapping}
             reusable = source is not None or _completed_protocol_run(root, request)
+            retry = formal and not reusable and not args.evaluate_only and _can_retry_empty_run(root, home, base)
             if args.dry_run:
                 if reusable:
                     print(f"Reusing {checkpoint}", flush=True)
                 elif not args.evaluate_only:
+                    if retry:
+                        print(f"Archive the prior failed run and retry under {root}", flush=True)
                     _run(train, dry_run=True)
                 if not args.train_only:
                     _run(evaluate, dry_run=True)
                 continue
-            base = {"dataset": args.dataset, "seed": seed, "variant": variant, "mapping": mapping}
             try:
                 if reusable:
                     print(f"Reusing {checkpoint}", flush=True)
-                elif args.evaluate_only or root.exists():
+                elif args.evaluate_only or (root.exists() and not retry):
                     raise ValueError(f"No completed matching training in {root}; check the tag and epoch cap.")
                 else:
+                    if retry:
+                        archived = _archive_empty_run(root, experiment_root)
+                        print(f"Archived failed run: {archived}", flush=True)
                     _run(train, dry_run=False)
                     if not checkpoint.is_file():
                         raise FileNotFoundError(checkpoint)
