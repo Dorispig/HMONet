@@ -1,0 +1,26 @@
+evaluation_root: outputs/results/3D
+output_root: outputs/downstream/poisson_3d/paper_six_families
+datasets:
+  cah_t_ext_2_500_21_21_11:
+    values: [0.36, 0.38]
+    grids: &grids [41x41x11, 81x81x11]
+  swb_a_ext_2_500_21_21_11:
+    values: [0.02, 0.34]
+    grids: *grids
+  run_e_ext_2_500_41_41_11:
+    values: [1.52, 1.55]
+    grids: *grids
+  teb_b_ext_2_500_21_21_11:
+    values: [0.08, 0.36]
+    grids: *grids
+  srt_r_ext_2_500_21_21_11:
+    values: [0.52, 0.96]
+    grids: *grids
+  lad_a_ext_2_500_21_21_11:
+    values: [0, 0.20]
+    grids: *grids
+methods: [TFI, PDE_Winslow, MeshONet, PI-MeshONet, ResMetaMesh, HMONet]
+protocols: [exact_boundary_control, raw]
+solutions: [sine_product, exponential_sine]
+solver: cg
+plots: true

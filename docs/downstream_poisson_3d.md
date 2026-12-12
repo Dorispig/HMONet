@@ -36,3 +36,12 @@ python scripts/downstream/run_poisson_3d.py --config configs/downstream/poisson_
 
 在带周期切缝的几何上，Raw 结果的接缝节点差采用原始归档浮点精度对应的舍入容差。通过检查的切缝在装配时共享自由度，物理坐标保持原样。超过容差的开缝保留为失败，并在逐工况表中记录接缝差和阈值。
 
+
+## 论文六类几何
+
+```bash
+python scripts/downstream/run_poisson_3d.py --config configs/downstream/poisson_3d_paper.yaml
+python scripts/downstream/summarize_poisson_3d.py --root outputs/downstream/poisson_3d/paper_six_families
+```
+
+该配置读入论文六类几何的 24 个网格工况。Case-1 仅使用训练上界以上的 0.36、0.38。每个工况运行六种方法、两个制造解和两种边界协议，共 576 条求解记录。加 `--dry-run` 可先检查归档，使用 `--dataset` 可从该配置中选单个数据集。默认使用 CG，结果保存在 `outputs/downstream/poisson_3d/paper_six_families`。

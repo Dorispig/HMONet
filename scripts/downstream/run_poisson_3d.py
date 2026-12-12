@@ -60,14 +60,14 @@ def load_case(root, method_names, name, shape, value):
     leaf = root / name / tag / f"{value:g}"
     path = formal_hmonet_artifact(leaf, "generated_meshes.npz")
     metadata = read_json(path.parent / "results.json", {})
-    with np.load(path) as bundle:
+    with np.load(path, allow_pickle=False) as bundle:
         if "TFI" not in bundle or "PDE_Winslow" not in bundle:
             raise ValueError(f"Expected both traditional boundary references in {path}")
         mesh = {key: bundle[key] for key in {"TFI", "PDE_Winslow", *method_names} if key in bundle}
     raw_path = formal_hmonet_artifact(leaf, "generated_raw_model_meshes.npz")
     raw = {}
     if raw_path.is_file():
-        with np.load(raw_path) as bundle:
+        with np.load(raw_path, allow_pickle=False) as bundle:
             raw = {method: bundle[method] for method in method_names if method in bundle}
     for method in method_names:
         if method in mesh and (
@@ -75,6 +75,15 @@ def load_case(root, method_names, name, shape, value):
             or metadata.get("boundary_projection", {}).get(method) == "none"
         ):
             raw.setdefault(method, mesh[method])
+        if method not in raw:
+            # Joint archives can omit a method that already has a saved Raw mesh.
+            directory = Path("PDE" if method == "PDE_Winslow" else method)
+            relative = (directory if method in TRADITIONAL else
+                        directory / ("CCAP/raw" if method == "HMONet" else "raw"))
+            path_raw = (formal_hmonet_artifact(leaf, relative / "mesh.npy")
+                        if method == "HMONet" else leaf / relative / "mesh.npy")
+            if path_raw.is_file():
+                raw[method] = np.load(path_raw, allow_pickle=False)
 
     boundary = boundary_indices(shape)
     exact = mesh["PDE_Winslow"][boundary]
@@ -170,7 +179,8 @@ def evaluate_case(dataset, value, shape, evaluation_root, output_root, methods, 
             if method not in raw:
                 status, detail = "missing_mesh", "Raw mesh unavailable in evaluation archive"
                 if method == "ResMetaMesh":
-                    failure = read_json(archive.parent / method / "raw" / "adaptation_failure.json", {})
+                    leaf = evaluation_root / dataset / shape_tag / f"{value:g}"
+                    failure = read_json(leaf / method / "raw" / "adaptation_failure.json", {})
                     if failure:
                         status, detail = "generation_failed", failure.get("message") or failure.get("reason") or "ResMetaMesh adaptation failure recorded by the evaluator"
                 solved = [None] * len(fields)
@@ -244,6 +254,7 @@ def main(argv=None):
     parser.add_argument("--output-root")
     parser.add_argument("--solver", choices=("direct", "cg"))
     parser.add_argument("--plots", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--dry-run", action="store_true", help="Verify archived inputs without assembling or solving.")
     args = parser.parse_args(argv)
     config_path = resolve_project_path(args.config)
     config = yaml.safe_load(config_path.read_text(encoding="utf-8-sig"))
@@ -267,7 +278,16 @@ def main(argv=None):
             parser.error(f"Specify finite --values and --grids for {name}")
         for value in values:
             for shape in shapes:
+                if args.dry_run:
+                    raw, _, _, _, archive = load_case(evaluation, methods, name, shape, value)
+                    missing = ", ".join(method for method in methods if method not in raw)
+                    size = "x".join(map(str, shape))
+                    print(f"{name}, {value:g}, {size}: {archive}"
+                          + (f" [unavailable: {missing}]" if missing else ""))
+                    continue
                 evaluate_case(name, value, shape, evaluation, output, methods, protocols, fields, solver, plots)
+    if args.dry_run:
+        return
     aggregate = output / "aggregate"
     aggregate.mkdir(parents=True, exist_ok=True)
     rows = [row for file in sorted(output.glob("*/*/*/case_summary.json"))

@@ -197,7 +197,7 @@ def plot_repair():
 
 
 def six_family_mse_cases():
-    """Yield matched per-case MSE values in the manuscript's 2D-1 to 2D-6 order."""
+    """Yield matched per-case MSE values in the manuscript's Case-1 to Case-6 order."""
     grids = (101, 201, 401)
     for family in ("air_t", "esa", "rse", "run", "vsc", "tri_p"):
         path = RESULTS / f"{family}_ext_1_500_41_41" / "summary_comparisons/interior_mse.csv"
@@ -260,7 +260,7 @@ def plot_family_bars(output, *, manuscript=False):
     for family, _, model, value in six_family_mse_cases():
         grouped.setdefault((family, model), []).append(value)
     families = tuple(dict.fromkeys(family for family, _ in grouped))
-    case_labels = [f"2D-{i}" for i in range(1, len(families) + 1)]
+    case_labels = [f"Case-{i}" for i in range(1, len(families) + 1)]
     rows = [
         {"case": label, "family": family, "model": model, "cases": len(grouped[family, model]),
          "mean_case_interior_mse": float(np.mean(grouped[family, model])),
@@ -287,6 +287,8 @@ def plot_family_bars(output, *, manuscript=False):
                    bottom=ymin, color=color, label=model, zorder=3)
         ax.set(title=title, yscale="log", ylim=(ymin, ymax),
                xticks=positions, xticklabels=case_labels)
+        if manuscript:
+            ax.tick_params(axis="x", labelsize=7, pad=2)
         ax.yaxis.set_minor_locator(NullLocator())
         ax.grid(axis="y", alpha=0.24)
 
@@ -319,7 +321,7 @@ def main():
     parser.add_argument("--six-family-preview", type=Path, metavar="OUTPUT_DIR",
                         help="Pool the six main families by resolution without replacing paper figures.")
     parser.add_argument("--family-bars-preview", type=Path, metavar="OUTPUT_DIR",
-                        help="Draw the mean and maximum MSE bars for 2D-1 through 2D-6.")
+                        help="Draw the mean and maximum MSE bars for Case-1 through Case-6.")
     args = parser.parse_args()
     plt.rcParams.update({
         "font.family": "DejaVu Sans", "font.size": 8,

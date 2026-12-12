@@ -44,5 +44,15 @@ python scripts/paper/generate_figures.py --only refinement
 
 附录的差分步长和采样配比折线图（图 18、19）可通过 `python scripts/paper/summarize_fd_ablation.py --output paper/IEEE/figures` 生成。
 
-下游数值插图由 `summarize_downstream_poisson.py` 生成到 `outputs/reports/2D/downstream_poisson_paper`。其中 `fig15_u_notch_fields.png` 用于主稿，`figS2_poisson_convergence.png` 用于补充材料，两张图均复制至 `paper/IEEE/figures`。
+下游数值插图由 `summarize_downstream_poisson.py` 生成到 `outputs/reports/2D/downstream_poisson_paper`。其中 `fig16_u_notch_fields.png` 用于主稿，`figS2_poisson_convergence.png` 用于补充材料，两张图均复制至 `paper/IEEE/figures`。
 
+
+ex11 figure and table: run `python scripts/paper/build_ex11_ablation.py` from the repository root. The output is in `outputs/reports/2D/ex11_paper`.
+
+
+## CAH 上侧外推评估与论文统计
+
+完成 CAH 厚度 0.36 在 41×41×11 和 81×81×11 节点上的评估后，运行
+`python scripts/paper/build_benchmark_revision.py` 更新两种版式的论文统计和补充材料表格。
+脚本读取正式结果目录中的六方法网格、质量摘要及 Raw、Direct、IDW 联合计时，
+以 0.36 和 0.38 作为 CAH 的论文评估参数，并从已保存的 Poisson 求解记录生成 RUN 精度表。

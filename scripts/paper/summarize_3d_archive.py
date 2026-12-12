@@ -23,9 +23,6 @@ from src.utils.hmonet_runs import formal_hmonet_artifact
 
 RESULTS = ROOT / "outputs/results/3D"
 KEYS = ("cah_t", "swb_a", "run_e", "teb_b", "srt_r", "lad_a", "bad_a", "sad_c", "tbp_a")
-TITLES = ("Airfoil extrusion", "Contracting block", "Rounded U-notch extrusion",
-          "Tapered elliptic bore", "Square-to-round duct", "Lobed annular duct",
-          "Bent annular duct", "Variable-section S-duct", "Twisted blade passage")
 VIEWS = ((42, -57), (31, -55), (33, -57), (43, -52), (29, -52),
          (40, -57), (33, -60), (32, -57), (32, -58))
 METHODS = {
@@ -320,6 +317,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--geometry-only", action="store_true")
+    parser.add_argument("--manuscript", action="store_true",
+                        help="Use both upper extrapolations of Case-1 in the geometry gallery.")
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
@@ -342,8 +341,12 @@ def main():
         tag = "x".join(map(str, shape))
         values = sorted(spec["values"])
         low, high = [dataset / tag / f"{v:g}" for v in (values[0], values[-1])]
-        if available(low/"TFI/mesh.npy") and available(high/"TFI/mesh.npy"):
-            items.append((i, TITLES[i], mesh_at(low/"TFI", shape), mesh_at(high/"TFI", shape)))
+        gallery_low = dataset / tag / "0.36" if args.manuscript and i == 0 else low
+        if available(gallery_low/"TFI/mesh.npy") and available(high/"TFI/mesh.npy"):
+            items.append((i, f"Case-{i + 1}", mesh_at(gallery_low/"TFI", shape),
+                          mesh_at(high/"TFI", shape)))
+        elif args.manuscript:
+            raise FileNotFoundError(f"Incomplete geometry gallery for {dataset.name}")
         if args.geometry_only:
             continue
         case_figure(high, shape, VIEWS[i], output / f"{key}_six_methods.png")

@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.evaluation.artifacts import file_digest
+from src.utils.hmonet_runs import formal_hmonet_artifact
 from src.utils.gpu_queue import (
     GpuQueueError,
     GpuQueueInterrupted,
@@ -32,6 +34,7 @@ from src.utils.gpu_queue import (
 TRAIN_CONFIG = ROOT / "configs/3D/train.yaml"
 EVALUATE_CONFIG = ROOT / "configs/3D/evaluate.yaml"
 DEFAULT_DATASET = "run_e_ext_2_500_41_41_11"
+FORMAL_RESULTS = ROOT / "outputs/results"
 VARIANTS = {"baseline": "CCAP", "e1": "coons_residual"}
 FIELDS = (
     "dataset", "seed", "grid", "value", "variant", "mapping", "status",
@@ -55,13 +58,11 @@ def _run(command, *, dry_run):
         subprocess.run(command, cwd=ROOT, check=True)
 
 
-def _row(root, evaluation_root, shape, value, summary, *, checkpoint=None):
-    leaf = evaluation_root / shape / f"{value:g}"
-    record = _json(leaf / "results.json")
+def _row(record, meshes, shape, summary, checkpoint):
     if not {"PDE_Winslow", "HMONet"} <= record["metrics"].keys():
         raise ValueError("Missing HMONet or Winslow volume quality.")
     volume = record["metrics"]["HMONet"]
-    with np.load(leaf / "generated_meshes.npz") as bundle:
+    with np.load(meshes, allow_pickle=False) as bundle:
         nx, ny, nz = map(int, shape.split("x"))
         # The evaluator writes x-fastest flattened coordinates.
         reference = bundle["PDE_Winslow"].reshape(nz, ny, nx, 3).astype(np.float64)
@@ -81,8 +82,50 @@ def _row(root, evaluation_root, shape, value, summary, *, checkpoint=None):
         "generation_seconds": record["timings"]["HMONet"]["total_model_seconds"],
         "training_seconds": summary["training_time_seconds"],
         "best_epoch": summary["best_epoch"],
-        "checkpoint": str(checkpoint or root / "checkpoints/best.pt"),
+        "checkpoint": str(checkpoint),
     }
+
+
+def _formal_baseline(dataset, seed, shapes, values):
+    """Use the precise v1 checkpoint recorded by all four formal evaluations."""
+    root = FORMAL_RESULTS / "3D" / dataset
+    cases = []
+    for shape in shapes:
+        for value in values:
+            leaf = root / shape / f"{value:g}"
+            result = _json(formal_hmonet_artifact(leaf, "results.json"))
+            if (result["case"] != dataset or result["grid_shape"] != list(map(int, shape.split("x")))
+                    or result["value"] != value
+                    or result["hmonet_mapping_mode"] != "corner_corrected_affine"
+                    or result.get("hmonet_run_tag", "v1") != "v1"):
+                raise ValueError(f"Incompatible formal CCAP case: {leaf}")
+            cases.append((shape, value, leaf, result))
+
+    fingerprints = {result["timings"]["HMONet"]["checkpoint_sha256"]
+                    for _, _, _, result in cases}
+    if len(fingerprints) != 1:
+        raise ValueError(f"The formal v1 evaluations for {dataset} use different checkpoints.")
+    checkpoint_root = ROOT / "outputs/checkpoints/3D" / dataset / "HMONet/CCAP/v1"
+    if not checkpoint_root.is_dir():
+        checkpoint_root = checkpoint_root.parent
+    for checkpoint in sorted(checkpoint_root.glob("*/best.pt")):
+        if file_digest(checkpoint) in fingerprints:
+            summary = _json(checkpoint.with_name("training_summary.json"))
+            if summary["seed"] == seed:
+                break
+    else:
+        raise FileNotFoundError(f"No formal v1 best.pt for {dataset}, seed {seed}, matching all archived evaluations.")
+    print(f"Reusing archived CCAP results and checkpoint {checkpoint}", flush=True)
+    rows = []
+    for shape, value, leaf, result in cases:
+        meshes = formal_hmonet_artifact(leaf, "generated_meshes.npz")
+        if not (leaf / "PDE/mesh.npy").is_file():
+            raise FileNotFoundError(leaf / "PDE/mesh.npy")
+        rows.append({
+            "dataset": dataset, "seed": seed, "variant": "baseline", "mapping": "CCAP",
+            "grid": shape, "value": value, **_row(result, meshes, shape, summary, checkpoint),
+        })
+    return rows
 
 
 def _write_reports(home, rows, failures, *, raise_on_failure=True):
@@ -107,8 +150,12 @@ def _write_reports(home, rows, failures, *, raise_on_failure=True):
 
 
 def _run_queued(args, gpu_ids, home, selected):
-    log_root = (args.queue_log_root or ROOT / "experiments/ex13/queue_logs").resolve()
-    common = ["--dataset", args.dataset, "--device", "cuda:0", "--tag", args.tag]
+    suite = args.experiment
+    folder = ROOT / "experiments" / suite
+    if suite == "ex1":
+        folder /= "3D"
+    log_root = (args.queue_log_root or folder / "queue_logs").resolve()
+    common = ["--experiment", suite, "--dataset", args.dataset, "--device", "cuda:0", "--tag", args.tag]
     if args.epochs is not None:
         common += ["--epochs", str(args.epochs)]
     phase = "train_evaluate"
@@ -128,7 +175,7 @@ def _run_queued(args, gpu_ids, home, selected):
                 result = Path(result_root) / f"{seed}_{variant}.json"
                 results.append(result)
                 tasks.append(GpuTask(
-                    name=f"ex13/{args.dataset}/{args.tag}/{seed}/{variant}",
+                    name=f"{suite}/{args.dataset}/{args.tag}/{seed}/{variant}",
                     command=[
                         sys.executable, "-m", "scripts.experiments.run_hard_boundary_3d",
                         variant, *common, "--seed", str(seed), "--worker-result", str(result),
@@ -205,6 +252,7 @@ def _matching_ex11_e1(profile, request):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variants", nargs="*", metavar="VARIANT", help="baseline, e1, or all (default).")
+    parser.add_argument("--experiment", choices=("ex1", "ex13"), default="ex13", help=argparse.SUPPRESS)
     parser.add_argument("--dataset")
     parser.add_argument("--seed", "--seeds", nargs="+", type=int)
     device = parser.add_mutually_exclusive_group()
@@ -220,14 +268,21 @@ def main(argv=None):
     mode.add_argument("--train-only", action="store_true")
     mode.add_argument("--evaluate-only", action="store_true")
     args = parser.parse_args(argv)
+    formal = args.experiment == "ex1"
+    aliases = {"coons_residual": "e1", "e1_2": "e1"} if formal else {}
+    args.variants = [aliases.get(name, name) for name in args.variants]
     if set(args.variants) - {*VARIANTS, "all"}:
         parser.error("Variants must be baseline, e1, or all.")
+    if formal and args.epochs is not None:
+        parser.error("The formal ex1 comparison uses the formal training budget.")
     cases = yaml.safe_load(EVALUATE_CONFIG.read_text(encoding="utf-8"))["cases"]
     if not re.fullmatch(r"[A-Za-z0-9_-]+", args.tag):
         parser.error("--tag may contain letters, digits, underscores and hyphens.")
-    experiment_root = ROOT / "experiments/ex13"
+    experiment_root = ROOT / "experiments" / args.experiment
+    if formal:
+        experiment_root /= "3D"
     profile_path = experiment_root / "configs/geom_v1.yaml"
-    profile = yaml.safe_load(profile_path.read_text(encoding="utf-8")) if args.tag == "geom_v1" else {}
+    profile = yaml.safe_load(profile_path.read_text(encoding="utf-8")) if not formal and args.tag == "geom_v1" else {}
     args.dataset = args.dataset or profile.get("dataset", DEFAULT_DATASET)
     args.seed = args.seed or profile.get("seeds", [20261030])
     if args.dataset not in cases or "_ext_2_" not in args.dataset:
@@ -241,6 +296,8 @@ def main(argv=None):
     values = [float(value) for value in case["values"]]
     selected = VARIANTS if not args.variants or "all" in args.variants else args.variants
     selected = dict.fromkeys(selected)
+    if formal:
+        selected = {"e1": None} if "e1" in selected else {"baseline": None}
     home = experiment_root / "comparisons" / args.dataset / args.tag
     if args.queue_terminal_interval < 1:
         parser.error("--queue-terminal-interval must be positive.")
@@ -254,7 +311,11 @@ def main(argv=None):
     train_hash = hashlib.sha256(TRAIN_CONFIG.read_bytes()).hexdigest()
     rows, failures = [], []
     for seed in args.seed:
+        if formal and not args.train_only:
+            rows.extend(_formal_baseline(args.dataset, seed, shapes, values))
         for variant in selected:
+            if formal and variant == "baseline":
+                continue
             mapping = VARIANTS[variant]
             root = experiment_root / variant / args.dataset / f"seed_{seed}" / args.tag
             evaluation_root = experiment_root / "eval" / args.dataset / f"seed_{seed}" / args.tag / variant
@@ -289,7 +350,9 @@ def main(argv=None):
                 "--no-compact-outputs", "--volume-evaluation", "--middle-sections", "z_mid",
             ]
             reference = profile.get("reference_results_root")
-            if reference:
+            if formal:
+                evaluate += ["--reference-results-root", str(FORMAL_RESULTS), "--require-reference-results"]
+            elif reference:
                 evaluate += ["--reference-results-root", str(ROOT / reference)]
             reusable = source is not None or _completed_protocol_run(root, request)
             if args.dry_run:
@@ -331,7 +394,9 @@ def main(argv=None):
                 for value in values:
                     row = {**base, "grid": shape, "value": value}
                     try:
-                        row.update(_row(root, evaluation_root, shape, value, summary, checkpoint=checkpoint))
+                        leaf = evaluation_root / shape / f"{value:g}"
+                        row.update(_row(_json(leaf / "results.json"), leaf / "generated_meshes.npz",
+                                        shape, summary, checkpoint))
                     except (OSError, ValueError, KeyError) as error:
                         row.update(status="failed", error=str(error))
                         failures.append(row)

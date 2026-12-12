@@ -216,9 +216,11 @@ def plot_fields(sources, rows, output, cases):
                     cax.set_axis_off()
                 else:
                     fig.colorbar(im, cax=cax)
-        fig.suptitle(f"{geometry}, parameter {value:g} | 200 x 200 cells | common boundary", fontsize=12)
+        case = next(index for index, prefix in enumerate(GEOMETRY_NAMES, start=1)
+                    if dataset.startswith(prefix + "_ext_"))
+        fig.suptitle(f"2D Case-{case}, parameter {value:g} | 200 x 200 cells | common boundary", fontsize=12)
         slug = {"Airfoil": "airfoil", "U-notch": "u_notch"}.get(geometry, dataset.split("_ext_")[0])
-        name = "fig15_u_notch_fields" if slug == "u_notch" else f"{slug}_fields"
+        name = "fig16_u_notch_fields" if slug == "u_notch" else f"{slug}_fields"
         save(fig, output, name)
 
 

@@ -221,8 +221,9 @@ def main():
         "表中不报告三维收敛阶。后附每个数据集两个参数与两档网格的逐工况表。",
         "",
     ]
-    for name, geometry in GEOMETRIES.items():
-        dataset = next(row["dataset"] for row in records if row["dataset"].split("_ext_")[0] == name)
+    for dataset in dict.fromkeys(row["dataset"] for row in records):
+        name = dataset.split("_ext_")[0]
+        geometry = GEOMETRIES.get(name, "")
         rows = [r for r in records if r["dataset"] == dataset]
         values = sorted({float(r["parameter_value"]) for r in rows})
         image = report / f"{name}_poisson_sections.png"

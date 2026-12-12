@@ -1,0 +1,10 @@
+schema_version: 1
+experiment: e7_uniform1500
+variants:
+  - name: e7_uniform1500
+    value: 1500
+    overrides:
+      - --hmonet-random-loss-sample-count
+      - "1500"
+      - --hmonet-random-loss-global-sample-count
+      - "1500"

@@ -72,7 +72,7 @@ python scripts/train/run_formal_batch.py --dimension 3 --resmetamesh-only --eval
 
 ## 消融实验
 
-[消融入口](experiments/README.md)列出 ex1–ex14、共用参数和输出目录，各实验目录提供自己的配置和命令。示例的数据集、评估参数和网格与 ex1 说明一致。如果还没有正式翼型数据集，可先用下面第一条命令生成。三维 CCAP 与 TFI 加残差的运行方式见 [ex13](experiments/ex13/README.md)。
+[消融入口](experiments/README.md)列出 ex1–ex14、共用参数和输出目录，各实验目录提供自己的配置和命令。示例的数据集、评估参数和网格与 ex1 说明一致。如果还没有正式翼型数据集，可先用下面第一条命令生成。三维 Case-3 的 CCAP 与 TFI 加残差对照见 [ex1](experiments/ex1/README.md)，复用正式 CCAP 基线。独立三维对照见 [ex13](experiments/ex13/README.md)。
 
 ```bash
 python src/data/generation/make_dataset_parametric_2d.py --family air_t --split ext --size 500 --version 1 --nx 41 --ny 41

@@ -1,0 +1,10 @@
+schema_version: 1
+experiment: e4_uniform800
+variants:
+  - name: e4_uniform800
+    value: 800
+    overrides:
+      - --hmonet-random-loss-sample-count
+      - "800"
+      - --hmonet-random-loss-global-sample-count
+      - "800"

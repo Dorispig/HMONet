@@ -84,6 +84,13 @@ def main():
     archive = read_json(REPORT / "3d_audit.json")
     records, sensitivity, tex, selected_cases, supplemental = [], [], [], [], []
     target_grid = "81x81x11"
+    with (ROOT / "paper/IEEE/supplement_data/table_v_local_timings.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as stream:
+        local_times = {
+            (r["family"], r["grid"], float(r["parameter"])): r
+            for r in csv.DictReader(stream)
+        }
     for dataset, sizes in sorted(archive.items(), key=lambda item: KEYS.index(item[0].split("_ext_", 1)[0])):
         family = dataset.split("_ext_",1)[0]
         if family not in KEYS[:6]:
@@ -141,11 +148,12 @@ def main():
                             value for k, end in metrics for value in
                             (r["aspect_max"] if k == "edge_aspect_ratio" else q[k][end], q[k]["mean"])
                         ] + [q["minimum_scaled_jacobian"]["minimum"]]
-                        label = r"\multirow{6}{*}{3D-" + str(KEYS.index(family)+1) + "}" if not index else ""
+                        label = r"\multirow{6}{*}{Case-" + str(KEYS.index(family)+1) + "}" if not index else ""
                         invalid_percent = fmt(100 * q["invalid_cells"]["fraction"]) + r"\%"
                         case_table_rows.append(
                             (label, name, invalid_percent, quality if not invalid else None,
-                             sci(err.mean()) + "/" + sci(err.max()), fmt(net + repair))
+                             sci(err.mean()) + "/" + sci(err.max()),
+                             fmt(float(local_times[family, grid, float(value)][name])))
                         )
                     if name not in ("TFI","PDE"):
                         for stage in ("raw","direct","idw") if method in REPAIR else ("raw",):

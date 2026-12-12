@@ -32,3 +32,13 @@ python scripts/experiments/run.py ex1 baseline coons_residual --dataset air_t_ex
 
 生成当前启用的全部质量图及对应多方法对比图：将末尾替换为 `--quality-plots all`。质量图选择不影响所有质量指标的数值汇总。
 
+
+## 三维 Case-3
+
+在项目根目录执行。仅训练 TFI 加残差，读取正式 v1 的 CCAP 检查点和评估结果作为基线。同一工况的 PDE 参考网格也从正式归档读取。结果保存到 `experiments/ex1/3D`。
+
+```bash
+python scripts/experiments/run.py ex1 coons_residual --dimension 3 --dataset run_e_ext_2_500_41_41_11 --seed 20261030 --tag v1_1 --gpus 3
+```
+
+默认评估 1.52、1.55，以及 41×41×11、81×81×11 两档节点规模。生成的 `comparisons/<dataset>/<tag>/comparison.csv` 给出内部 MSE、非法单元数、最差 Scaled Jacobian 和生成时间。基线计时采用正式归档的测量结果。如需比较速度，须在同一设备上按同一协议重新计时。加 `--dry-run` 可预演，加 `--evaluate-only` 可用完成训练的 TFI 加残差权重补评估。

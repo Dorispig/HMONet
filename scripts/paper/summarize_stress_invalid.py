@@ -21,8 +21,8 @@ METHODS = {
 }
 CROSSING = {"self_intersection", "intersection_with_another_cell"}
 FAMILIES = {
-    "gsp_a": ("Gear spline", ("0.19", "0.2")),
-    "fca_a": ("Four arcs", ("125", "130")),
+    "gsp_a": ("A", ("0.19", "0.2")),
+    "fca_a": ("B", ("125", "130")),
 }
 
 

@@ -49,7 +49,7 @@ def build_parser():
             "(for example e1_6_fd0_008), baseline, or all"
         ),
     )
-    parser.add_argument("--dimension", choices=(2, 3), type=int, help="Select the spatial dimension for ex11.")
+    parser.add_argument("--dimension", choices=(2, 3), type=int, help="Select the spatial dimension for ex1 or ex11.")
     parser.add_argument("--dataset", action="append")
     parser.add_argument("--all-datasets", action="store_true", help="Run all nine formal datasets (ex11).")
     parser.add_argument("--parallel-datasets", action="store_true",
@@ -132,19 +132,23 @@ def main(argv=None):
         from scripts.experiments import run_few_shape_comparison_2d
 
         return run_few_shape_comparison_2d.main(arguments[1:])
-    if arguments and arguments[0] == "ex11":
+    if arguments and arguments[0] in {"ex1", "ex11"}:
         dimension = argparse.ArgumentParser(add_help=False)
         dimension.add_argument("--dimension", type=int, choices=(2, 3), default=2)
         selection, remaining = dimension.parse_known_args(arguments[1:])
         if selection.dimension == 3:
+            if arguments[0] == "ex1":
+                from scripts.experiments import run_hard_boundary_3d
+
+                return run_hard_boundary_3d.main(["--experiment", "ex1", *remaining])
             from scripts.experiments import run_ex11_3d
 
             return run_ex11_3d.main(remaining)
-        arguments = ["ex11", *remaining]
+        arguments = [arguments[0], *remaining]
     parser = build_parser()
     args = parser.parse_args(arguments)
     if args.dimension is not None:
-        parser.error("--dimension is available for ex11.")
+        parser.error("--dimension is available for ex1 and ex11.")
     if args.standalone and args.suite != "ex11":
         parser.error("--standalone is available for ex11.")
     if args.all_datasets:

@@ -314,10 +314,6 @@ def comparison(prepared, path, *, angle_limits=None, label_extrema=False, dense_
 
 def boundaries(path):
 
-    labels=('Airfoil thickness','Inner-arc offset','Roof height','Notch depth',
-
-            'Channel constriction','Protrusion height')
-
     fig,axs=plt.subplots(2, 3, figsize=(7.15, 2.33))
 
     r=np.linspace(0,1,401)
@@ -372,7 +368,7 @@ def boundaries(path):
 
                         zorder=5)
 
-        ax.set_title(f'({chr(97+i)}) {labels[i]}',fontsize=7.6,weight='semibold',pad=3,color='#123854')
+        ax.set_title(f'({chr(97+i)}) Case-{i + 1}',fontsize=7.6,weight='semibold',pad=3,color='#123854')
 
         ax.set_aspect('equal'); ax.margins(.075); ax.axis('off')
 
@@ -539,8 +535,8 @@ def main():
                            label_extrema=True, dense_panels=(0,) if key == "vsc" else ())
 
     if args.only in {"all", "stress"}:
-        for key, filename in (("gsp_a", "fig16_gsp_stress.png"),
-                              ("fca_a", "fig17_fca_stress.png")):
+        for key, filename in (("gsp_a", "fig17_gsp_stress.png"),
+                              ("fca_a", "fig18_fca_stress.png")):
             comparison([read_case(key)], output / filename, label_extrema=True)
 
     if args.only == "refinement":

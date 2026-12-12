@@ -64,7 +64,9 @@ def read_reference_mesh(source, method, name, shape, geometry, parameters, exact
     result = read_json(source / "results.json", {})
     saved_parameters = read_json(source / "evaluation_parameters.json", {})
     if not _matches_case(result, name, shape, parameters):
-        return None
+        result = read_json(formal_hmonet_artifact(source, "results.json"), {})
+        if not _matches_case(result, name, shape, parameters):
+            return None
     timing = result.get("timings", {}).get(method)
     sidecar = directory / "generation_metadata.json"
     if sidecar.is_file():
